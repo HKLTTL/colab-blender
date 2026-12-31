@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "colab-blender": {
+      "command": ".venv/Scripts/colab-blender-mcp.exe",
+      "args": []
+    }
+  }
+}

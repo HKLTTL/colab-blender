@@ -1,0 +1,17 @@
+version: 1
+name: bronze_lantern
+preset: game
+source:
+  type: generate
+  prompt: "an antique bronze oil lantern with a glass chimney and a carrying handle"
+  generator: triposr       # MIT-licensed; hunyuan3d-mini gives sharper shapes but is non-commercial
+  seed: 7
+  # rotate_deg: [90, 0, 0] # check previews/views/front.png and fix the up-axis here if needed
+pipeline:
+  target_size_m: 0.35      # generated meshes have no real-world scale
+  target_tris: 15000       # dense marching-cubes mesh -> decimate + bake high->low
+  shading: auto
+runtime:
+  backend: colab
+  gpu: T4
+  timeout_minutes: 60

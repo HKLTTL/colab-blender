@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "colab-blender"
+version = "0.1.0"
+description = "Run headless Blender on a free Google Colab T4 GPU and get production-ready 3D assets back. Agent-friendly CLI + MCP server."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+dependencies = [
+  "pydantic>=2.6",
+  "python-dotenv>=1.0",
+  "pyyaml>=6.0",
+  "google-cloud-storage>=2.14",
+  "playwright>=1.45",
+  "nbformat>=5.9",
+]
+
+[project.optional-dependencies]
+mcp = ["mcp>=2.0"]
+dev = ["pytest>=8", "ruff>=0.5"]
+
+[project.scripts]
+cb = "colab_blender.cli:main"
+colab-blender = "colab_blender.cli:main"
+colab-blender-mcp = "colab_blender.mcp_server:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+colab_blender = ["worker/**/*.py", "templates/*"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

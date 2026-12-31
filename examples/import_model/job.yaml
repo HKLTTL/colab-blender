@@ -1,0 +1,13 @@
+version: 1
+name: imported_asset
+preset: web
+source:
+  type: import
+  file: ./model/scan.obj           # obj | fbx | glb/gltf | usd/usdz | ply | stl | abc | blend
+  extra_files: ["model/*.mtl", "model/textures/*"]
+  # rotate_deg: [90, 0, 0]
+pipeline:
+  target_size_m: 1.2
+  retopo: auto                     # decimate + bake if the import exceeds the preset's budget
+runtime:
+  backend: colab

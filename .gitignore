@@ -1,0 +1,17 @@
+# secrets / local config
+.env
+secrets/
+*.sa.json
+
+# local state
+.cache/
+.colab-blender/
+out/
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
