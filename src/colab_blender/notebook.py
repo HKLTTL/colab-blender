@@ -18,7 +18,7 @@ PARAM_MARKER = 'MANIFEST_URL = ""'
 
 INTRO = """# colab-blender runner
 
-This notebook is driven by [colab-blender](https://github.com/HKLTTL/colab-blender).
+This notebook is driven by [colab-blender](https://github.com/philip-tsoi-hklttl/colab-blender).
 It runs headless **Blender on this runtime's T4 GPU** and uploads the results through short-lived
 signed URLs. It never receives any credentials.
 

@@ -12,7 +12,7 @@ It's packaged so any coding agent (Claude Code, Codex, Antigravity, Cursor) uses
 | 2 | Config | `.env` (template `.env.example`): GCS bucket, service-account key path, notebook URL, Chrome settings, Blender version. |
 | 3 | Geometry sources | **All three**: `script` (agent-written bpy), `import` (obj/fbx/glb/usd/ply/stl/abc/blend), `generate` (text→SDXL-Turbo→TripoSR, or Hunyuan3D-2mini). |
 | 4 | Formats/budgets | **GLB is the master format.** Presets: `standard` (GLB+FBX+USDZ+.blend, 50k tris, 2K PBR, LOD0–2, default), `web`, `game`, `ar`, `hero`, `print`. See docs/JOB_SPEC.md. |
-| 5 | Repo | git repo with GitHub remote `HKLTTL/colab-blender`. |
+| 5 | Repo | git repo with GitHub remote `philip-tsoi-hklttl/colab-blender` (private). |
 
 ## Architecture (as built)
 
