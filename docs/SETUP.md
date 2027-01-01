@@ -7,7 +7,7 @@ or us-west1).
 ## 1. Install
 
 ```bash
-git clone https://github.com/philip-tsoi-hklttl/colab-blender.git
+git clone https://github.com/HKLTTL/colab-blender.git
 cd colab-blender
 python -m venv .venv && . .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -e ".[mcp]"
