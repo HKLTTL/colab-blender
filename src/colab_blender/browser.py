@@ -241,7 +241,7 @@ class ColabSession:
                                   "Retry later (quota usually resets within a day), or set runtime.gpu: none.")
             elif "usage limit" in text:
                 raise CBError("USAGE_LIMIT", "Colab usage limits reached on this account",
-                              "Wait for the free-tier quota to reset, or use another Google account (`cb login`).")
+                              "Wait for the free-tier quota to reset. Colab prohibits switching accounts to get around limits.")
             elif "robot" in text or "captcha" in text:
                 raise CBError("CAPTCHA", "Colab is asking for a human check",
                               "Complete it in the Chrome window, then retry.")

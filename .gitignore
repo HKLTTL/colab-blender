@@ -4,6 +4,7 @@ secrets/
 *.sa.json
 
 # local state
+.blender/
 .cache/
 .colab-blender/
 out/

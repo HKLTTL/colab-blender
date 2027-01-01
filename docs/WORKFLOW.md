@@ -112,7 +112,7 @@ MCP: `colab-blender-mcp` (stdio) exposes `validate_job`, `submit_job`, `get_job_
 | `NOT_SIGNED_IN` | ask the human to run `cb login` (needs a person) |
 | `BROWSER` | close the Chrome window left open by `cb login`; check `CHROME_DEBUG_PORT` |
 | `NO_GPU` | free-tier T4 unavailable right now: retry later, or `runtime.gpu: none` (CPU, slow) |
-| `USAGE_LIMIT` | free Colab quota used up: wait (usually resets within a day) or use another account |
+| `USAGE_LIMIT` | free Colab quota used up: wait (usually resets within a day). Don't switch accounts to get around it: Colab prohibits that |
 | `CAPTCHA` | a human must complete the check in the Chrome window |
 | `STARTUP_TIMEOUT` / `COLAB_UI` | look at `logs/colab.png`; Colab may have shown an unexpected dialog |
 | `RUNTIME_LOST` | runtime reclaimed or disconnected: rerun |
@@ -142,4 +142,16 @@ Limits to know:
 - Colab's free tier is meant for interactive use. This tool runs one job per session and
   releases the runtime straight away, but heavy unattended use may still be restricted by
   Google. Use your judgement.
-- Run one Colab job at a time per Google account.
+- Run one Colab job at a time, on one Google account.
+
+### Colab terms
+
+Checked 2027-01-01 against the [Colab FAQ](https://research.google.com/colaboratory/faq.html) and
+[Colab terms](https://research.google.com/colaboratory/tos_v5.html). This is not legal advice.
+
+- Neither page mentions browser automation or batch rendering, so neither clearly allows this tool.
+- The free tier disallows "bypassing the notebook UI to interact primarily via a web UI" and remote
+  control such as SSH shells and remote desktops. Google may read these as covering this tool, and
+  can terminate such runtimes without warning.
+- All tiers disallow "using multiple accounts to work around access or resource usage restrictions".
+- The FAQ says a paid plan with a positive compute unit balance removes the free-tier restrictions.

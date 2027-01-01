@@ -22,6 +22,14 @@ Three ways to make the geometry, one pipeline:
 | **import**: clean up and convert existing models | [`examples/import_model`](examples/import_model) |
 | **generate**: text/image → 3D (TripoSR / Hunyuan3D-2mini) | [`examples/generate_lantern`](examples/generate_lantern) |
 
+## Status: experimental
+
+- **Local Blender backend:** works (tested on Windows with Blender 4.5).
+- **Colab T4 backend:** built, but **not yet run end to end on real Colab**.
+- **AI generation** (TripoSR / Hunyuan3D): built, untested.
+
+Colab's free tier restricts some uses. Read [Colab terms](docs/WORKFLOW.md#colab-terms) before using that backend.
+
 ## Quick start
 
 ```bash
@@ -61,6 +69,6 @@ limits: free T4s aren't guaranteed, and quotas apply.
 
 ## Licences
 
-colab-blender: MIT. Blender: GPL (downloaded at runtime). TripoSR: MIT. Hunyuan3D-2: Tencent
+colab-blender: [MIT](LICENSE), © Life Time Technology Limited. Blender: GPL (downloaded at runtime). TripoSR: MIT. Hunyuan3D-2: Tencent
 Hunyuan **non-commercial** licence. Only use `generator: hunyuan3d-mini` where that licence
 allows. SDXL-Turbo: Stability AI community licence.

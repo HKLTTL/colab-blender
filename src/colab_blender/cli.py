@@ -215,7 +215,7 @@ def _detach(a, cfg):
     log_dir.mkdir(parents=True, exist_ok=True)
     kw = {}
     if sys.platform == "win32":
-        kw["creationflags"] = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+        kw["creationflags"] = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
     else:
         kw["start_new_session"] = True
     with open(log_dir / f"{job_id}.log", "w", encoding="utf-8") as lf:
