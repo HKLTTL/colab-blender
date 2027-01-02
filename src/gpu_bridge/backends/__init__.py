@@ -8,15 +8,15 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 
-from colab_blender import jobspec
-from colab_blender.backends import colab
-from colab_blender.jobs import JobRecord
-from colab_blender.storage import Storage
-from colab_blender.worker.run_job import gpu_info
+from gpu_bridge import jobspec
+from gpu_bridge.backends import colab
+from gpu_bridge.jobs import JobRecord
+from gpu_bridge.remote.run_job import gpu_info
+from gpu_bridge.storage import Storage
 
-from .errors import BridgeError
-from .settings import Settings
-from .workloads.base import Plan, RunContext, Workload
+from ..errors import BridgeError
+from ..settings import Settings
+from ..workloads.base import Plan, RunContext, Workload
 
 FREE_GPUS = ("T4", "none")
 

@@ -12,7 +12,7 @@ import sys
 import uuid
 from pathlib import Path
 
-from colab_blender.jobs import CBError
+from gpu_bridge.jobs import CBError
 
 from .bridge import Bridge, public, public_job
 from .clients import OPERATOR

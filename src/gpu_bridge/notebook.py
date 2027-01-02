@@ -15,7 +15,7 @@ import nbformat
 
 from .jobspec import GPU_TYPES
 
-WORKER_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "worker")
+WORKER_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "remote")
 PARAM_MARKER = 'MANIFEST_URL = ""'
 
 INTRO = """# colab-blender runner

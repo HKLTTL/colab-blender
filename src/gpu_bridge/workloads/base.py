@@ -10,7 +10,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from colab_blender.jobs import JobRecord
+from gpu_bridge.jobs import JobRecord
 
 from ..errors import BridgeError
 from ..settings import Settings
@@ -88,7 +88,7 @@ class Workload(ABC):
 
     @abstractmethod
     def run_local(self, plan: Plan, rec: JobRecord, ctx: RunContext) -> None:
-        """Run on this host. Reports through `rec` like colab_blender's backends do."""
+        """Run on this host. Reports through `rec` like the backends do."""
 
     @abstractmethod
     def collect(self, data: Input, out_dir: Path, summary: dict) -> tuple[list[Output], dict]:

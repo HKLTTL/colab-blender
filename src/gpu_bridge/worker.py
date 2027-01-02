@@ -7,7 +7,7 @@ import threading
 import time
 from collections.abc import Callable
 
-from colab_blender.jobs import CBError, JobRecord
+from gpu_bridge.jobs import CBError, JobRecord
 
 from .artifacts import public
 from .backends import public_gpu
@@ -23,7 +23,7 @@ STOP_MESSAGES = {
 
 
 class _Record(JobRecord):
-    """The record colab_blender's backends write to, mirrored into the bridge's store."""
+    """the record gpu_bridge's backends write to, mirrored into the bridge's store."""
 
     def __init__(self, job_id: str, out_dir, on_update: Callable[[dict], None]):
         self.data = {"job_id": job_id, "out_dir": str(out_dir)}

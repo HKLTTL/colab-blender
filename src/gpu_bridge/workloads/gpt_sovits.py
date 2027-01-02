@@ -13,10 +13,10 @@ from typing import Literal
 
 from pydantic import Field, field_validator
 
-from colab_blender.backends.local import kill_tree, spawn_tree
-from colab_blender.notebook import WORKER_DIR
-from colab_blender.worker.gpt_sovits import setup
-from colab_blender.worker.run_job import gpu_info
+from gpu_bridge.backends.local import kill_tree, spawn_tree
+from gpu_bridge.notebook import WORKER_DIR
+from gpu_bridge.remote.gpt_sovits import setup
+from gpu_bridge.remote.run_job import gpu_info
 
 from .. import audio
 from ..errors import BridgeError

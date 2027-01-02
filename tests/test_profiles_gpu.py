@@ -3,10 +3,11 @@ import typing
 
 import pytest
 
-from colab_blender import browser, cli, config, jobspec
-from colab_blender.config import Config
-from colab_blender.jobs import CBError, JobRecord
-from colab_blender.worker import run_job
+from gpu_bridge import browser, config, jobspec
+from gpu_bridge import job_cli as cli
+from gpu_bridge.config import Config
+from gpu_bridge.jobs import CBError, JobRecord
+from gpu_bridge.remote import run_job
 
 URL = "https://colab.research.google.com/github/o/r/blob/main/notebooks/runner.ipynb"
 
@@ -83,7 +84,7 @@ def test_clean_uses_each_jobs_own_profile(env, monkeypatch):
             seen.append((self.cfg.profile, jid))
             return 1
 
-    monkeypatch.setattr("colab_blender.storage.Storage", FakeStorage)
+    monkeypatch.setattr("gpu_bridge.storage.Storage", FakeStorage)
     assert cli.main(["clean"]) == 0
     assert sorted(seen) == [("default", "a"), ("work", "b")]
 

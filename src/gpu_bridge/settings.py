@@ -6,7 +6,7 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from colab_blender.config import Config, read_env
+from gpu_bridge.config import Config, read_env
 
 from .errors import BridgeError
 

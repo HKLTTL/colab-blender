@@ -6,9 +6,9 @@ import shutil
 
 import pytest
 
-from colab_blender.backends.local import find_blender
-from colab_blender.config import Config
-from colab_blender.jobs import CBError
+from gpu_bridge.backends.local import find_blender
+from gpu_bridge.config import Config
+from gpu_bridge.jobs import CBError
 
 ROOT = pathlib.Path(__file__).parents[1]
 
@@ -22,7 +22,7 @@ def blender():
 
 
 def test_chair_local(blender, tmp_path):
-    from colab_blender.cli import main
+    from gpu_bridge.job_cli import main
 
     shutil.copy(ROOT / "examples" / "wooden_chair" / "chair.py", tmp_path / "chair.py")
     (tmp_path / "job.yaml").write_text("""

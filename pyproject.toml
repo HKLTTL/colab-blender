@@ -24,16 +24,16 @@ server = ["starlette>=0.40", "uvicorn>=0.30"]
 dev = ["pytest>=8", "ruff>=0.5", "httpx2>=2.0"]
 
 [project.scripts]
-cb = "colab_blender.cli:main"
-colab-blender = "colab_blender.cli:main"
-colab-blender-mcp = "colab_blender.mcp_server:main"
+cb = "gpu_bridge.job_cli:main"
+colab-blender = "gpu_bridge.job_cli:main"
+colab-blender-mcp = "gpu_bridge.mcp_server:main"
 gpu-bridge = "gpu_bridge.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-colab_blender = ["worker/**/*.py", "worker/gpt_sovits/requirements*", "templates/*"]
+gpu_bridge = ["remote/**/*.py", "remote/gpt_sovits/requirements*", "templates/*"]
 
 [tool.ruff]
 line-length = 110

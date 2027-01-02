@@ -3,7 +3,7 @@ import textwrap
 
 import pytest
 
-from colab_blender import jobspec, notebook
+from gpu_bridge import jobspec, notebook
 
 
 def write(tmp_path, body, files=()):

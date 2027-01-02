@@ -65,7 +65,7 @@ def cmd_init(a, cfg):
             shutil.copy(src, env)
         else:
             from importlib.resources import files
-            env.write_text(files("colab_blender").joinpath("templates/env.example").read_text("utf-8"), "utf-8")
+            env.write_text(files("gpu_bridge").joinpath("templates/env.example").read_text("utf-8"), "utf-8")
         print(f"Wrote {env}", file=sys.stderr)
     (Path.cwd() / "secrets").mkdir(exist_ok=True)
     print("Next: fill in GCS_BUCKET / GOOGLE_APPLICATION_CREDENTIALS (docs/SETUP.md), then `cb login` and "
@@ -240,7 +240,7 @@ def _detach(a, cfg):
     """Re-launch `cb run` in the background; return the job id immediately (for agents/MCP)."""
     spec, base = _load(a.job)
     job_id = a.job_id or jobspec.new_job_id(spec.name)
-    cmd = [sys.executable, "-m", "colab_blender.cli", "run", a.job, "--job-id", job_id, "--json",
+    cmd = [sys.executable, "-m", "gpu_bridge.job_cli", "run", a.job, "--job-id", job_id, "--json",
            "--profile", cfg.profile]
     if a.backend:
         cmd += ["--backend", a.backend]

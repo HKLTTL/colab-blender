@@ -8,8 +8,8 @@ import signal
 import sys
 import threading
 
-from colab_blender.jobs import CBError
-from colab_blender.worker.gpt_sovits import setup
+from gpu_bridge.jobs import CBError
+from gpu_bridge.remote.gpt_sovits import setup
 
 from .bridge import Bridge
 from .clients import BACKENDS, OPERATOR, WORKLOADS, Client, ClientRegistry

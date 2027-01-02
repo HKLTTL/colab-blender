@@ -14,7 +14,7 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from colab_blender.worker.gpt_sovits import setup
+from gpu_bridge.remote.gpt_sovits import setup
 
 from .errors import BridgeError
 

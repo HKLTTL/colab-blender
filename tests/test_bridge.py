@@ -13,14 +13,14 @@ from pathlib import Path
 import pytest
 from starlette.testclient import TestClient
 
-from colab_blender.backends import colab
-from colab_blender.jobs import CBError
-from colab_blender.worker import run_job
 from gpu_bridge import backends, mcp_tools
 from gpu_bridge.api import create_app
+from gpu_bridge.backends import colab
 from gpu_bridge.bridge import Bridge
 from gpu_bridge.clients import OPERATOR, Client, ClientRegistry
 from gpu_bridge.errors import BridgeError
+from gpu_bridge.jobs import CBError
+from gpu_bridge.remote import run_job
 from gpu_bridge.settings import Settings
 from gpu_bridge.worker import Worker
 from gpu_bridge.workloads import gpt_sovits
@@ -389,7 +389,9 @@ def test_colab_wait_sends_cancel_and_gives_up_on_a_silent_worker(monkeypatch):
 
 def test_worker_runs_gpt_sovits_on_colab_side(tmp_path, monkeypatch):
     """run_job.execute_gpt_sovits with the installer and the inference command faked."""
-    monkeypatch.syspath_prepend(str(Path(run_job.HERE).parent))  # Colab imports it as `worker`
+    import gpu_bridge.remote
+
+    monkeypatch.setitem(sys.modules, "worker", gpu_bridge.remote)  # Colab imports it as `worker`
     from worker.gpt_sovits import setup
 
     monkeypatch.setattr(setup, "install", lambda *a: None)
@@ -537,7 +539,7 @@ ORIGINAL_TOOLS = {  # name -> argument names; changing these breaks existing use
 def mcp_call(name, args):
     import asyncio
 
-    from colab_blender.mcp_server import mcp
+    from gpu_bridge.mcp_server import mcp
 
     res = asyncio.run(mcp.call_tool(name, args))
     return json.loads(res.content[0].text)
@@ -546,7 +548,7 @@ def mcp_call(name, args):
 def test_mcp_keeps_original_tools():
     import asyncio
 
-    from colab_blender.mcp_server import mcp
+    from gpu_bridge.mcp_server import mcp
 
     tools = {t.name: set(t.input_schema.get("properties", {})) for t in asyncio.run(mcp.list_tools())}
     assert {k: tools[k] for k in ORIGINAL_TOOLS} == ORIGINAL_TOOLS

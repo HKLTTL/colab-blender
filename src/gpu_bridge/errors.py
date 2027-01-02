@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from colab_blender.jobs import CBError
+from gpu_bridge.jobs import CBError
 
 # Codes for failed jobs that can succeed unchanged later. Clients retry with a new idempotencyKey.
 RETRYABLE = {"NO_GPU", "RUNTIME_LOST", "STARTUP_TIMEOUT", "UPLOAD_FAILED", "STORAGE",

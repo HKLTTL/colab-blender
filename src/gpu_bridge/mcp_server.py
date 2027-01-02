@@ -30,7 +30,7 @@ mcp = MCPServer("colab-blender", instructions=INSTRUCTIONS)
 
 
 def _cb(*args: str, timeout: int | None = 120) -> dict:
-    proc = subprocess.run([sys.executable, "-m", "colab_blender.cli", *args, "--json"], capture_output=True,
+    proc = subprocess.run([sys.executable, "-m", "gpu_bridge.job_cli", *args, "--json"], capture_output=True,
                           text=True, encoding="utf-8", errors="replace", timeout=timeout, cwd=os.getcwd())
     out = proc.stdout.strip()
     try:
@@ -92,7 +92,7 @@ def wait_for_job(job_id: str, max_wait_seconds: int = 600) -> dict:
 @mcp.tool()
 def get_job_logs(job_id: str, tail_chars: int = 8000) -> str:
     """Tail of the worker log (Blender output, tracebacks from build scripts)."""
-    proc = subprocess.run([sys.executable, "-m", "colab_blender.cli", "logs", job_id, "--tail-chars",
+    proc = subprocess.run([sys.executable, "-m", "gpu_bridge.job_cli", "logs", job_id, "--tail-chars",
                            str(tail_chars)], capture_output=True, text=True, encoding="utf-8", errors="replace")
     return proc.stdout or proc.stderr
 

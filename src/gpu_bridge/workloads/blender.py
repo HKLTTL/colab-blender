@@ -13,9 +13,9 @@ from typing import Literal
 
 from pydantic import Field, model_validator
 
-from colab_blender import jobspec
-from colab_blender.backends import local
-from colab_blender.jobs import CBError
+from gpu_bridge import jobspec
+from gpu_bridge.backends import local
+from gpu_bridge.jobs import CBError
 
 from ..errors import BridgeError
 from .base import Input, Operation, Output, Plan, Workload
