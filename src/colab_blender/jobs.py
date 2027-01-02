@@ -11,7 +11,7 @@ from pathlib import Path
 # Exit codes (documented in docs/WORKFLOW.md)
 EXIT_OK, EXIT_JOB_FAILED, EXIT_INVALID, EXIT_INFRA, EXIT_TIMEOUT, EXIT_CANCELLED = 0, 1, 2, 3, 4, 130
 
-INFRA_CODES = {"NO_GPU", "USAGE_LIMIT", "NOT_SIGNED_IN", "COLAB_UI", "BROWSER", "STARTUP_TIMEOUT",
+INFRA_CODES = {"NO_GPU", "GPU_MISMATCH", "USAGE_LIMIT", "NOT_SIGNED_IN", "COLAB_UI", "BROWSER", "STARTUP_TIMEOUT",
                "RUNTIME_LOST", "CONFIG", "STORAGE", "BLENDER_DOWNLOAD", "UPLOAD_FAILED", "CAPTCHA"}
 
 
@@ -49,10 +49,12 @@ class JobRecord:
         self.data: dict = json.loads(self.path.read_text("utf-8")) if self.path.exists() else {"job_id": job_id}
 
     @classmethod
-    def create(cls, state_dir: Path, job: dict, backend: str, out_dir: str, job_file: str) -> JobRecord:
+    def create(cls, state_dir: Path, job: dict, backend: str, out_dir: str, job_file: str,
+               profile: str = "default") -> JobRecord:
         rec = cls(state_dir, job["job_id"])
         rec.data.update({"name": job["name"], "backend": backend, "state": "submitting", "created_at": now(),
-                         "out_dir": out_dir, "job_file": job_file, "pid": os.getpid()})
+                         "out_dir": out_dir, "job_file": job_file, "pid": os.getpid(),
+                         "profile": profile, "gpu_requested": job["runtime"].get("gpu")})
         rec.save()
         return rec
 
@@ -94,6 +96,9 @@ def build_result(rec: dict) -> dict:
         "name": rec.get("name"),
         "state": rec.get("state"),
         "backend": rec.get("backend"),
+        "profile": rec.get("profile", "default"),
+        "gpu_requested": rec.get("gpu_requested"),
+        "gpu": rec.get("gpu"),
         "out_dir": out_dir,
         "error": rec.get("error"),
         "summary": rec.get("summary"),

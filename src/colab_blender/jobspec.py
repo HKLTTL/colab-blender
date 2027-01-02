@@ -130,9 +130,13 @@ class QA(_M):
     fail_on: list[str] | None = None
 
 
+GPU_TYPES = ("T4", "L4", "A100", "G4", "H100")  # all but T4 need a paid Colab plan
+GPU_CHOICES = (*GPU_TYPES, "any", "none")
+
+
 class Runtime(_M):
     backend: Literal["colab", "local"] = "colab"
-    gpu: Literal["T4", "any", "none"] = "T4"
+    gpu: Literal["T4", "L4", "A100", "G4", "H100", "any", "none"] = "T4"
     timeout_minutes: int = 60
     blender_version: str | None = None
     cycles_device: Literal["OPTIX", "CUDA", "CPU"] | None = None
@@ -262,6 +266,6 @@ previews:
   turntable_frames: 72
 runtime:
   backend: colab             # colab | local
-  gpu: T4
+  gpu: T4                    # T4 | L4 | A100 | G4 | H100 (paid except T4) | any | none
   timeout_minutes: 60
 """

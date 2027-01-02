@@ -22,7 +22,10 @@ Read [docs/WORKFLOW.md](docs/WORKFLOW.md) (the contract) and, before writing a b
 An MCP server is available: `colab-blender-mcp` (stdio). Config snippets are in
 [docs/AGENT_SETUP.md](docs/AGENT_SETUP.md).
 
-Never print, commit or upload `.env` or `secrets/`.
+Only request a paid GPU (`--gpu L4|A100|G4|H100`) when the user asks: it spends their compute units.
+Never switch `--profile` to get around `USAGE_LIMIT`.
+
+Never print, commit or upload `.env`, `.env.*` or `secrets/`.
 
 ## Developing this repository
 
@@ -31,7 +34,7 @@ Never print, commit or upload `.env` or `secrets/`.
 - `src/colab_blender/worker/`: shipped to Colab with each job. `run_job.py` must stay
   **standard-library only**. `pipeline/` runs **inside Blender's Python** (bpy, numpy only).
   `generate/` runs in Colab's Python (torch).
-- `notebooks/runner.ipynb` is generated: change `notebook.py` and run `cb notebook`.
+- `notebooks/runner*.ipynb` are generated: change `notebook.py` and run `cb notebook`.
 - Tests: `pytest` (the Blender test runs when a local Blender is found). Lint: `ruff check src tests`.
 - Exporter options go through `util.call_op`, which drops kwargs that the running Blender
   version doesn't support. Keep using it so the pipeline survives Blender LTS upgrades.

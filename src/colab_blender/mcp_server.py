@@ -15,7 +15,9 @@ from mcp.server.mcpserver import MCPServer
 
 INSTRUCTIONS = """colab-blender turns a job (bpy build script, imported model, or AI text/image->3D) into
 production-ready 3D assets (GLB/FBX/USDZ/OBJ/STL/.blend + baked PBR textures, LODs, preview renders,
-QA report) by running headless Blender on a free Google Colab T4 GPU.
+QA report) by running headless Blender on a Google Colab GPU
+(free T4 by default; L4/A100/G4/H100 need a paid plan and spend the user's compute units, so only
+request them when the user asks).
 Workflow: write job.yaml (+ build script) -> validate_job -> submit_job -> wait_for_job (or get_job_status
 until state is succeeded/failed) -> read report_md and look at previews (beauty.png, views/*.png,
 wireframe.png) -> fix the script and resubmit if needed. Read docs/AUTHORING.md before writing scripts."""
@@ -47,11 +49,19 @@ def validate_job(job_file: str) -> dict:
 
 
 @mcp.tool()
-def submit_job(job_file: str, backend: str | None = None) -> dict:
-    """Start a job in the background. backend: 'colab' (default, free T4) or 'local'. Returns job_id."""
+def submit_job(job_file: str, backend: str | None = None, gpu: str | None = None,
+               profile: str | None = None) -> dict:
+    """Start a job in the background. Returns job_id.
+    backend: 'colab' (default) or 'local'.
+    gpu: overrides runtime.gpu: T4 (free), L4, A100, G4, H100 (paid, only when the user asks), any, none.
+    profile: account profile (see list_profiles). Never switch profiles to get around USAGE_LIMIT."""
     args = ["run", job_file, "--detach"]
     if backend:
         args += ["--backend", backend]
+    if gpu:
+        args += ["--gpu", gpu]
+    if profile:
+        args += ["--profile", profile]
     return _cb(*args)
 
 
@@ -105,9 +115,16 @@ def new_job(name: str, source_type: str = "script", directory: str | None = None
 
 
 @mcp.tool()
-def doctor(check_colab: bool = False) -> dict:
+def list_profiles() -> dict:
+    """Configured account profiles and whether `cb login` has been run for each."""
+    return _cb("profile", "list")
+
+
+@mcp.tool()
+def doctor(check_colab: bool = False, profile: str | None = None) -> dict:
     """Check configuration, GCS access, Chrome profile and optionally Colab sign-in."""
-    return _cb("doctor", *(["--colab"] if check_colab else []), timeout=300)
+    return _cb("doctor", *(["--colab"] if check_colab else []),
+               *(["--profile", profile] if profile else []), timeout=300)
 
 
 @mcp.tool()

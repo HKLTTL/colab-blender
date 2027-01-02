@@ -1,6 +1,6 @@
-"""Drives free-tier Colab through *your own* Chrome profile (Playwright over CDP).
+"""Drives consumer Colab through *your own* Chrome profile (Playwright over CDP).
 
-Why your own Chrome: Google blocks sign-in from automation-launched browsers, and free
+Why your own Chrome: Google blocks sign-in from automation-launched browsers, and consumer
 Colab has no API. So `cb login` opens a normal Chrome window on a dedicated profile where
 you sign in once. Later runs start that profile with a local debugging port and attach to it.
 
@@ -102,8 +102,8 @@ def login(cfg: Config) -> None:
             "https://accounts.google.com/ServiceLogin?continue=https://colab.research.google.com/",
             cfg.colab_notebook_url or "https://colab.research.google.com/"]
     proc = subprocess.Popen(args)
-    print("A Chrome window opened on the colab-blender profile.\n"
-          "  1. Sign in to the Google account whose free Colab quota you want to use.\n"
+    print(f"A Chrome window opened for colab-blender profile '{cfg.profile}'.\n"
+          "  1. Sign in to the Google account this profile should use.\n"
           "  2. In the Colab tab, if the notebook is in a private GitHub repo, authorise GitHub when asked.\n"
           "  3. Close that Chrome window when done.\n"
           "Waiting for the window to close…")
@@ -113,11 +113,14 @@ def login(cfg: Config) -> None:
         if not _profile_in_use(cfg):
             break
         time.sleep(1)
-    print("Done. Check with: cb doctor --colab")
+    print(f"Done. Check with: {cfg.login_cmd.replace('login', 'doctor --colab', 1)}")
 
 
 def ensure_chrome(cfg: Config) -> None:
     if cdp_alive(cfg):
+        if not _profile_in_use(cfg):  # another browser owns this port: attaching would use the wrong account
+            raise CBError("BROWSER", f"Port {cfg.chrome_debug_port} belongs to a browser other than profile "
+                          f"'{cfg.profile}'", "Close that browser, or give this profile its own CHROME_DEBUG_PORT.")
         return
     if _profile_in_use(cfg):
         raise CBError("BROWSER", "The colab-blender Chrome profile is open without automation enabled",
@@ -125,7 +128,7 @@ def ensure_chrome(cfg: Config) -> None:
     if not cfg.chrome_path:
         raise CBError("CONFIG", "Chrome/Edge not found", "Set CHROME_PATH in .env")
     if not Path(cfg.chrome_profile_dir).exists():
-        raise CBError("NOT_SIGNED_IN", "No Chrome profile yet", "Run `cb login` once and sign in to Google.")
+        raise CBError("NOT_SIGNED_IN", "No Chrome profile yet", f"Run `{cfg.login_cmd}` once and sign in to Google.")
     args = [cfg.chrome_path, f"--user-data-dir={cfg.chrome_profile_dir}",
             f"--remote-debugging-port={cfg.chrome_debug_port}", "--remote-allow-origins=*",
             "--no-first-run", "--no-default-browser-check", "--lang=en-US",
@@ -149,6 +152,7 @@ class ColabSession:
         self.cfg, self.log = cfg, log
         self._pw = self.browser = self.page = None
         self._seen_dialogs: set[str] = set()
+        self.gpu = "T4"
 
     def __enter__(self):
         from playwright.sync_api import sync_playwright
@@ -169,8 +173,9 @@ class ColabSession:
                 self._pw.stop()  # disconnects; Chrome keeps running for the next job
 
     # ------------------------------------------------------------------ steps
-    def open_notebook(self) -> None:
-        url = self.cfg.colab_notebook_url
+    def open_notebook(self, gpu: str = "T4") -> None:
+        self.gpu = gpu
+        url = self.cfg.notebook_url(gpu)
         self.log(f"Opening {url}")
         self.page.goto(url, wait_until="domcontentloaded", timeout=120_000)
         try:
@@ -179,11 +184,12 @@ class ColabSession:
                 " && colab.global.notebookModel.getCells().length > 0", timeout=120_000)
         except Exception as e:
             raise CBError("COLAB_UI", "Colab notebook did not load",
-                          "Check COLAB_NOTEBOOK_URL. For a private GitHub repo, authorise GitHub in `cb login`.") from e
+                          f"Check that {url} exists (GPU-specific notebooks must be pushed to GitHub). For a "
+                          f"private repo, authorise GitHub in `{self.cfg.login_cmd}`.") from e
         self.page.wait_for_timeout(2500)
         if self.page.evaluate(SIGNED_OUT):
             raise CBError("NOT_SIGNED_IN", "Colab is not signed in on the colab-blender Chrome profile",
-                          "Run `cb login` and sign in to Google.")
+                          f"Run `{self.cfg.login_cmd}` and sign in to Google.")
 
     def inject_manifest(self, cell_text: str, marker: str) -> None:
         idx = self.page.evaluate(FIND_PARAM_CELL, marker.split("=")[0].strip() + " =")
@@ -237,11 +243,13 @@ class ColabSession:
                     self._click(["Connect without GPU"])
                 else:
                     self._click(["Close", "Cancel"])
-                    raise CBError("NO_GPU", "Colab could not assign a T4 GPU (free-tier availability/quota)",
-                                  "Retry later (quota usually resets within a day), or set runtime.gpu: none.")
+                    raise CBError("NO_GPU", f"Colab could not assign a GPU (requested {self.gpu})",
+                                  "Retry later, choose another runtime.gpu, or set it to none. GPUs other than T4 "
+                                  "need a paid plan with compute units.")
             elif "usage limit" in text:
                 raise CBError("USAGE_LIMIT", "Colab usage limits reached on this account",
-                              "Wait for the free-tier quota to reset. Colab prohibits switching accounts to get around limits.")
+                              "Wait for the quota to reset, or add compute units to this account. Colab prohibits "
+                              "switching accounts to get around limits.")
             elif "robot" in text or "captcha" in text:
                 raise CBError("CAPTCHA", "Colab is asking for a human check",
                               "Complete it in the Chrome window, then retry.")

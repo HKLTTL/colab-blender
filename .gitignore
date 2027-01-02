@@ -1,5 +1,7 @@
 # secrets / local config
 .env
+.env.*
+!.env.example
 secrets/
 *.sa.json
 
@@ -16,3 +18,4 @@ __pycache__/
 .ruff_cache/
 build/
 dist/
+prompt/

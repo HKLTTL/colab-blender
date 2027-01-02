@@ -87,14 +87,17 @@ def test_notebook_requests_t4_and_has_param_cell(tmp_path):
     assert 'MANIFEST_URL = "https://x/y?a=1&b=2"' in text
 
 
-def test_committed_notebook_is_current(tmp_path):
+@pytest.mark.parametrize("gpu", jobspec.GPU_TYPES)
+def test_committed_notebook_is_current(tmp_path, gpu):
     import pathlib
 
-    committed = pathlib.Path(__file__).parents[1] / "notebooks" / "runner.ipynb"
-    fresh = tmp_path / "runner.ipynb"
-    notebook.write_notebook(str(fresh))
-    assert json.loads(committed.read_text("utf-8")) == json.loads(fresh.read_text("utf-8")), \
-        "run `cb notebook` to regenerate notebooks/runner.ipynb"
+    name = notebook.notebook_name(gpu)
+    committed = pathlib.Path(__file__).parents[1] / "notebooks" / name
+    fresh = tmp_path / name
+    notebook.write_notebook(str(fresh), gpu)
+    data = json.loads(fresh.read_text("utf-8"))
+    assert data["metadata"]["colab"]["gpuType"] == gpu
+    assert json.loads(committed.read_text("utf-8")) == data, "run `cb notebook` to regenerate the notebooks"
 
 
 def test_worker_bundle_is_self_contained():

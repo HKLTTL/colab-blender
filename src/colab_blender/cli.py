@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 
 from . import jobspec
-from .config import Config
+from .config import DEFAULT_PROFILE, Config, add_profile, list_profiles
 from .jobs import EXIT_INFRA, EXIT_INVALID, EXIT_OK, CBError, JobRecord, build_result, exit_code_for
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -80,6 +80,7 @@ def cmd_doctor(a, cfg):
         checks.append({"check": name, "ok": ok, "detail": detail, "hint": hint})
 
     add("config file", cfg.source is not None, cfg.source or "no .env found", "Run `cb init`.")
+    add("profile", True, cfg.profile)
     add("GCS_BUCKET", bool(cfg.gcs_bucket), cfg.gcs_bucket)
     add("credentials file", bool(cfg.credentials) and os.path.isfile(cfg.credentials), cfg.credentials,
         "Create a service-account key (docs/SETUP.md).")
@@ -93,7 +94,7 @@ def cmd_doctor(a, cfg):
                 "The service account needs roles/storage.objectAdmin on the bucket.")
     add("Chrome/Edge", bool(cfg.chrome_path), cfg.chrome_path or "not found", "Set CHROME_PATH.")
     add("Colab notebook URL", bool(cfg.colab_notebook_url), cfg.colab_notebook_url)
-    add("Chrome profile", Path(cfg.chrome_profile_dir).exists(), cfg.chrome_profile_dir, "Run `cb login`.")
+    add("Chrome profile", Path(cfg.chrome_profile_dir).exists(), cfg.chrome_profile_dir, f"Run `{cfg.login_cmd}`.")
     try:
         from .backends.local import find_blender
         add("local Blender (optional)", True, find_blender(cfg))
@@ -103,7 +104,7 @@ def cmd_doctor(a, cfg):
         from .browser import ColabSession
         try:
             with ColabSession(cfg, lambda m, **k: None) as cs:
-                cs.open_notebook()
+                cs.open_notebook(a.gpu)
                 acc = cs.check_accelerator()
             add("Colab signed in + notebook loads", True, f"runtime metadata {acc}")
         except CBError as e:
@@ -122,6 +123,36 @@ def cmd_doctor(a, cfg):
 def cmd_login(a, cfg):
     from .browser import login
     login(cfg)
+    return EXIT_OK
+
+
+def cmd_profile(a, cfg):
+    if a.action == "add":
+        if not a.name:
+            raise CBError("CONFIG", "Profile name missing", "cb profile add NAME")
+        path = add_profile(a.name)
+        cfg = Config.load(a.name)
+        if a.json:
+            print(json.dumps({"profile": a.name, "file": str(path), "login": cfg.login_cmd}, indent=2))
+        else:
+            print(f"Wrote {path}\nNext: `{cfg.login_cmd}` to sign in to this profile's Google account.", file=sys.stderr)
+        return EXIT_OK
+    rows = []
+    for name in (DEFAULT_PROFILE, *list_profiles()):
+        try:
+            c = Config.load(name)
+            rows.append({"profile": name, "active": name == cfg.profile, "bucket": c.gcs_bucket,
+                         "chrome_profile_dir": c.chrome_profile_dir, "port": c.chrome_debug_port,
+                         "login_done": Path(c.chrome_profile_dir).exists()})
+        except CBError as e:
+            rows.append({"profile": name, "active": False, "error": e.message})
+    if a.json:
+        print(json.dumps({"profiles": rows}, indent=2))
+    else:
+        for r in rows:
+            detail = r.get("error") or (f"port {r['port']}  {r['chrome_profile_dir']}"
+                                        + ("" if r["login_done"] else "  (not signed in yet)"))
+            print(f"{'*' if r['active'] else ' '} {r['profile']:16} {detail}")
     return EXIT_OK
 
 
@@ -170,6 +201,8 @@ def cmd_run(a, cfg):
     spec, base = _load(a.job)
     if a.backend:
         spec.runtime.backend = a.backend
+    if a.gpu:
+        spec.runtime.gpu = a.gpu
     if a.detach:
         return _detach(a, cfg)
     try:
@@ -178,7 +211,8 @@ def cmd_run(a, cfg):
         raise CBError("INVALID_JOB", str(e)) from e
     log = _logger(a.verbose)
     out_dir = os.path.abspath(os.path.join(a.out or cfg.output_dir, job["job_id"]))
-    rec = JobRecord.create(cfg.state_dir, job, spec.runtime.backend, out_dir, os.path.abspath(a.job))
+    rec = JobRecord.create(cfg.state_dir, job, spec.runtime.backend, out_dir, os.path.abspath(a.job),
+                           cfg.profile)
     log(f"Job {job['job_id']} ({spec.runtime.backend}, preset {spec.preset}, source {spec.source.type})")
     try:
         if a.print_manifest:
@@ -206,9 +240,12 @@ def _detach(a, cfg):
     """Re-launch `cb run` in the background; return the job id immediately (for agents/MCP)."""
     spec, base = _load(a.job)
     job_id = a.job_id or jobspec.new_job_id(spec.name)
-    cmd = [sys.executable, "-m", "colab_blender.cli", "run", a.job, "--job-id", job_id, "--json"]
+    cmd = [sys.executable, "-m", "colab_blender.cli", "run", a.job, "--job-id", job_id, "--json",
+           "--profile", cfg.profile]
     if a.backend:
         cmd += ["--backend", a.backend]
+    if a.gpu:
+        cmd += ["--gpu", a.gpu]
     if a.out:
         cmd += ["--out", a.out]
     log_dir = cfg.state_dir / "logs"
@@ -288,11 +325,13 @@ def cmd_fetch(a, cfg):
 def cmd_list(a, cfg):
     rows = JobRecord.all(cfg.state_dir)[: a.limit]
     if a.json:
-        print(json.dumps([{k: r.get(k) for k in ("job_id", "name", "backend", "state", "created_at", "out_dir")}
+        print(json.dumps([{k: r.get(k) for k in ("job_id", "name", "backend", "profile", "gpu_requested", "state",
+                                                "created_at", "out_dir")}
                           for r in rows], indent=2))
     else:
         for r in rows:
-            print(f"{r.get('created_at', ''):25} {r.get('state', ''):10} {r.get('backend', ''):6} {r['job_id']}")
+            print(f"{r.get('created_at', ''):25} {r.get('state', ''):10} {r.get('backend', ''):6} "
+                  f"{r.get('profile', DEFAULT_PROFILE):10} {r['job_id']}")
     return EXIT_OK
 
 
@@ -309,19 +348,36 @@ def cmd_cancel(a, cfg):
 
 def cmd_clean(a, cfg):
     from .storage import Storage
-    st = Storage(cfg)
-    ids = [a.job_id] if a.job_id else [r["job_id"] for r in JobRecord.all(cfg.state_dir)
-                                       if r.get("state") in ("succeeded", "failed", "cancelled")]
-    n = sum(st.delete_job(j) for j in ids)
-    print(f"Deleted {n} GCS object(s) for {len(ids)} job(s)", file=sys.stderr)
-    return EXIT_OK
+    if a.job_id:
+        by_profile = {cfg.profile: [a.job_id]}
+    else:  # each job's files live in the bucket of the profile that ran it
+        by_profile = {}
+        for r in JobRecord.all(cfg.state_dir):
+            name = r.get("profile", DEFAULT_PROFILE)
+            if r.get("backend") == "colab" and r.get("state") in ("succeeded", "failed", "cancelled") \
+                    and a.profile in (None, name):
+                by_profile.setdefault(name, []).append(r["job_id"])
+    n = jobs = 0
+    failed = False
+    for name, ids in by_profile.items():
+        try:
+            st = Storage(cfg if name == cfg.profile else Config.load(name))
+            n += sum(st.delete_job(j) for j in ids)
+            jobs += len(ids)
+        except Exception as e:
+            failed = True
+            print(f"Could not clean {len(ids)} job(s) of profile '{name}': {e}", file=sys.stderr)
+    print(f"Deleted {n} GCS object(s) for {jobs} job(s)", file=sys.stderr)
+    return EXIT_INFRA if failed else EXIT_OK
 
 
 def cmd_notebook(a, cfg):
-    from .notebook import write_notebook
-    path = a.out or str(REPO_ROOT / "notebooks" / "runner.ipynb")
-    write_notebook(path)
-    print(path)
+    from .notebook import write_notebook, write_notebooks
+    if a.out:
+        write_notebook(a.out, a.gpu)
+        print(a.out)
+    else:
+        print("\n".join(write_notebooks(str(REPO_ROOT / "notebooks"))))
     return EXIT_OK
 
 
@@ -333,18 +389,23 @@ def cmd_presets(a, cfg):
 # ----------------------------------------------------------------------------- parser
 
 def build_parser():
-    p = argparse.ArgumentParser(prog="cb", description="Headless Blender on free Colab T4 GPUs -> production 3D assets")
+    p = argparse.ArgumentParser(prog="cb", description="Headless Blender on Google Colab GPUs -> production 3D assets")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     def sp(name, fn, help_):
         s = sub.add_parser(name, help=help_)
         s.set_defaults(fn=fn)
         s.add_argument("--json", action="store_true", help="machine-readable output on stdout")
+        s.add_argument("--profile", help="account profile (see `cb profile list`); default: the plain .env")
         return s
 
     sp("init", cmd_init, "create .env from the template")
     s = sp("doctor", cmd_doctor, "check configuration, GCS access, Chrome and (with --colab) Colab sign-in")
     s.add_argument("--colab", action="store_true", help="also open Colab and verify sign-in")
+    s.add_argument("--gpu", choices=jobspec.GPU_TYPES, default="T4", help="with --colab: which GPU's notebook to open")
+    s = sp("profile", cmd_profile, "list account profiles, or add one")
+    s.add_argument("action", choices=["list", "add"], nargs="?", default="list")
+    s.add_argument("name", nargs="?")
     sp("login", cmd_login, "open Chrome on the colab-blender profile to sign in to Google once")
     s = sp("new", cmd_new, "scaffold a job directory")
     s.add_argument("name")
@@ -356,6 +417,7 @@ def build_parser():
     s = sp("run", cmd_run, "run a job and download the results")
     s.add_argument("job")
     s.add_argument("--backend", choices=["colab", "local"])
+    s.add_argument("--gpu", choices=jobspec.GPU_CHOICES, help="override runtime.gpu (all but T4 need a paid Colab plan)")
     s.add_argument("--out", help="output root (default OUTPUT_DIR)")
     s.add_argument("--detach", action="store_true", help="run in the background, return the job id")
     s.add_argument("--job-id", help=argparse.SUPPRESS)
@@ -375,10 +437,23 @@ def build_parser():
     s.add_argument("job_id")
     s = sp("clean", cmd_clean, "delete finished jobs' files from GCS")
     s.add_argument("job_id", nargs="?")
-    s = sp("notebook", cmd_notebook, "regenerate notebooks/runner.ipynb")
-    s.add_argument("--out")
+    s = sp("notebook", cmd_notebook, "regenerate the runner notebooks (one per GPU type)")
+    s.add_argument("--out", help="write a single notebook here instead")
+    s.add_argument("--gpu", choices=jobspec.GPU_TYPES, default="T4", help="GPU type for --out")
     sp("presets", cmd_presets, "print the quality presets")
     return p
+
+
+def _config_for(a) -> Config:
+    """Commands on an existing job use the profile that ran it, unless --profile says otherwise."""
+    if a.fn is cmd_profile:
+        return Config.load(a.profile or DEFAULT_PROFILE if a.action == "add" else a.profile)
+    cfg = Config.load(a.profile)
+    if a.profile is None and a.fn in (cmd_status, cmd_logs, cmd_fetch, cmd_cancel, cmd_clean) and a.job_id:
+        rec = JobRecord(cfg.state_dir, a.job_id)
+        if rec.path.exists() and rec.data.get("profile", DEFAULT_PROFILE) != cfg.profile:
+            cfg = Config.load(rec.data.get("profile", DEFAULT_PROFILE))
+    return cfg
 
 
 def main(argv=None) -> int:
@@ -386,9 +461,8 @@ def main(argv=None) -> int:
         sys.stdout.reconfigure(encoding="utf-8")
         sys.stderr.reconfigure(encoding="utf-8")
     a = build_parser().parse_args(argv)
-    cfg = Config.load()
     try:
-        return a.fn(a, cfg)
+        return a.fn(a, _config_for(a))
     except CBError as e:
         if getattr(a, "json", False):
             print(json.dumps({"error": e.as_dict()}, indent=2))

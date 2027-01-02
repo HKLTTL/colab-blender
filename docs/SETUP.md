@@ -64,6 +64,16 @@ A Chrome window opens on a **dedicated profile** (`~/.colab-blender/chrome-profi
    (tick *include private repos*). If it's public there's nothing to do.
 3. Close the window.
 
+### More than one Google account
+
+```bash
+cb profile add work
+cb login --profile work
+cb doctor --colab --profile work
+```
+
+See [Account profiles](WORKFLOW.md#account-profiles).
+
 ## 4. Verify
 
 ```bash
