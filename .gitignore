@@ -8,7 +8,7 @@ secrets/
 # local state
 .blender/
 .cache/
-.colab-blender/
+.gpu-bridge/
 out/
 .venv/
 __pycache__/

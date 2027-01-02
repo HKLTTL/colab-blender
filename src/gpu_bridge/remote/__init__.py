@@ -1,1 +1,1 @@
-"""Code shipped to the GPU runtime (Colab) or run locally by the `local` backend."""
+"""The runner: shipped to a GPU runtime together with one workload's `remote/` folder, or run on this host."""

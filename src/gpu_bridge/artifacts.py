@@ -33,6 +33,14 @@ def _check_glb(path: Path) -> None:
         raise BridgeError("UNSUPPORTED_MEDIA_TYPE", "The GLB file references external files", "Embed all resources.")
 
 
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def detect(path: Path) -> str:
     """File extension for a supported upload, from its content."""
     size = path.stat().st_size
@@ -66,17 +74,23 @@ class Artifacts:
 
     def add(self, source: Path, client: str, filename: str, job_id: str | None = None) -> dict:
         """Move `source` into the store."""
-        digest = hashlib.sha256()
-        with open(source, "rb") as f:
-            for chunk in iter(lambda: f.read(1 << 20), b""):
-                digest.update(chunk)
         row = {"id": "art_" + secrets.token_hex(16), "client": client, "job_id": job_id, "filename": filename,
                "media_type": MEDIA_TYPES.get(os.path.splitext(filename)[1], "application/octet-stream"),
-               "size": source.stat().st_size, "sha256": digest.hexdigest(), "created_at": now(),
+               "size": source.stat().st_size, "sha256": _sha256(source), "created_at": now(),
                "expires_at": now(self.retention_days)}
         shutil.move(source, self.path(row["id"]))
         self.store.add_artifact(row)
         return row
+
+    def add_local(self, source: Path, client: str) -> dict:
+        """Copy an input of any type from this host (trusted callers only). Identical files are stored once, so
+        submitting the same job file again gives the same request."""
+        row = self.store.reuse_artifact(client, source.name, _sha256(source), now(self.retention_days))
+        if row and self.path(row["id"]).is_file():
+            return row
+        tmp = self.temp_path()
+        shutil.copyfile(source, tmp)
+        return self.add(tmp, client, source.name)
 
     def add_upload(self, source: Path, client: str) -> dict:
         try:
@@ -84,9 +98,10 @@ class Artifacts:
         finally:
             source.unlink(missing_ok=True)
 
-    def get(self, artifact_id: str, client: str) -> dict:
+    def get(self, artifact_id: str, client: str | None) -> dict:
+        """One of the client's artifacts; `None` looks among everybody's."""
         row = self.store.artifact(artifact_id)
-        if not row or row["client"] != client or not self.path(artifact_id).is_file():
+        if not row or client not in (None, row["client"]) or not self.path(artifact_id).is_file():
             raise BridgeError("NOT_FOUND", "No such artifact", "It may have expired.")
         return row
 

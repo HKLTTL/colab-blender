@@ -1,9 +1,11 @@
-"""Google Cloud Storage hand-off: uploads, signed URLs for Colab, status polling, downloads.
+"""Hand-off storage between the bridge and remote runtimes, on Google Cloud Storage: uploads, signed URLs, polling.
+
+Runtimes only ever get signed URLs, so another object store needs nothing but this class.
 
 Layout under gs://<bucket>/<prefix>/jobs/<job_id>/
     in/<inputs...>         inputs + worker.tar.gz
     manifest.json          what the notebook reads (signed URLs only, no credentials)
-    control.json           written by `cb cancel`
+    control.json           written to cancel the job
     out/status.json        heartbeat/state written by the worker
     out/log.txt            worker log (refreshed every ~30 s)
     out/outputs.tar.gz     final bundle
@@ -14,21 +16,35 @@ from __future__ import annotations
 import datetime as dt
 import json
 
-from .config import Config
+from .errors import BridgeError
+from .settings import Settings
 
 OCTET = "application/octet-stream"
 
 
+def missing(settings: Settings) -> list[str]:
+    out = [] if settings.get("GCS_BUCKET") else ["GPU_BRIDGE_GCS_BUCKET"]
+    if not settings.get("GCS_CREDENTIALS") or not settings.path("GCS_CREDENTIALS", "").is_file():
+        out.append("GPU_BRIDGE_GCS_CREDENTIALS (service-account JSON key file)")
+    return out
+
+
 class Storage:
-    def __init__(self, cfg: Config):
+    def __init__(self, settings: Settings):
         from google.cloud import storage
         from google.oauth2 import service_account
 
-        creds = service_account.Credentials.from_service_account_file(cfg.credentials)
-        self.client = storage.Client(project=cfg.gcp_project_id or creds.project_id, credentials=creds)
-        self.bucket = self.client.bucket(cfg.gcs_bucket)
-        self.prefix = cfg.gcs_prefix
-        self.ttl = dt.timedelta(hours=min(cfg.signed_url_hours, 7 * 24))
+        try:
+            creds = service_account.Credentials.from_service_account_file(str(settings.path("GCS_CREDENTIALS", "")))
+            self.client = storage.Client(project=settings.get("GCP_PROJECT_ID") or creds.project_id, credentials=creds)
+        except Exception as e:
+            raise BridgeError("CONFIG", f"Could not create the storage client: {e}",
+                              "Check GPU_BRIDGE_GCS_CREDENTIALS.") from e
+        bucket = settings.get("GCS_BUCKET").removeprefix("gs://").strip("/")
+        self.bucket = self.client.bucket(bucket)
+        self.prefix = settings.get("GCS_PREFIX", "gpu-bridge").strip("/")
+        self.url = f"gs://{bucket}/{self.prefix}"
+        self.ttl = dt.timedelta(hours=min(settings.number("SIGNED_URL_HOURS", 8), 7 * 24))
 
     def key(self, job_id: str, rel: str) -> str:
         return f"{self.prefix}/jobs/{job_id}/{rel}"
@@ -72,13 +88,12 @@ class Storage:
             b.delete()
         return len(blobs)
 
-    def list_jobs(self) -> list[str]:
-        it = self.client.list_blobs(self.bucket, prefix=f"{self.prefix}/jobs/", delimiter="/")
-        list(it)  # populate prefixes
-        return sorted(p.rstrip("/").rsplit("/", 1)[-1] for p in it.prefixes)
+    def request_cancel(self, job_id: str) -> None:
+        """The runner polls this object."""
+        self.upload_bytes(job_id, "control.json", b'{"cancel": true}', "application/json")
 
     def self_test(self) -> None:
-        """Write, sign, read back and delete a probe object (used by `cb doctor`)."""
+        """Write, sign, read back and delete a probe object (`gpu-bridge colab check`)."""
         import urllib.request
 
         self.upload_bytes("_doctor", "probe.txt", b"ok")

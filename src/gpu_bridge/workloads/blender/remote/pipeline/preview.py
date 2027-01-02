@@ -13,7 +13,7 @@ from .util import log, world_bounds
 
 def _bg_world(scene, bg_linear, hdri: str, strength: float = 1.0):
     """HDRI lighting from Blender's bundled studio lights; camera rays see a flat background colour."""
-    world = bpy.data.worlds.new("cb_world")
+    world = bpy.data.worlds.new("gb_world")
     scene.world = world
     world.use_nodes = True
     nt = world.node_tree
@@ -38,10 +38,10 @@ def _bg_world(scene, bg_linear, hdri: str, strength: float = 1.0):
 
 def _key_light(lo, hi):
     size = max(hi - lo)
-    data = bpy.data.lights.new("cb_key", "AREA")
+    data = bpy.data.lights.new("gb_key", "AREA")
     data.energy = 80 * size * size
     data.size = size * 1.5
-    ob = bpy.data.objects.new("cb_key", data)
+    ob = bpy.data.objects.new("gb_key", data)
     bpy.context.scene.collection.objects.link(ob)
     center = (lo + hi) / 2
     ob.location = center + Vector((size * 1.6, -size * 1.6, size * 2.2))
@@ -53,7 +53,7 @@ def _ground(lo, hi):
     size = max(hi - lo)
     bpy.ops.mesh.primitive_plane_add(size=size * 40, location=(0, 0, lo.z))
     plane = bpy.context.active_object
-    plane.name = "cb_ground"
+    plane.name = "gb_ground"
     plane.is_shadow_catcher = True
     return plane
 
@@ -62,8 +62,8 @@ def _camera(scene, lo, hi, view: str):
     center = (lo + hi) / 2
     size = hi - lo
     radius = max(size.length / 2, 1e-3)
-    cam_data = bpy.data.cameras.new(f"cb_cam_{view}")
-    cam = bpy.data.objects.new(f"cb_cam_{view}", cam_data)
+    cam_data = bpy.data.cameras.new(f"gb_cam_{view}")
+    cam = bpy.data.objects.new(f"gb_cam_{view}", cam_data)
     scene.collection.objects.link(cam)
     dirs = {
         "front": Vector((0, -1, 0)), "back": Vector((0, 1, 0)), "right": Vector((1, 0, 0)),
@@ -97,10 +97,10 @@ def _camera(scene, lo, hi, view: str):
 
 
 def _wire_overlay(objs):
-    mat = bpy.data.materials.new("cb_wire")
+    mat = bpy.data.materials.new("gb_wire")
     mat.use_nodes = True
     mat.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.02, 0.02, 0.025, 1)
-    clay = bpy.data.materials.new("cb_clay")
+    clay = bpy.data.materials.new("gb_clay")
     clay.use_nodes = True
     clay.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.32, 0.32, 0.34, 1)
     created = []
@@ -206,7 +206,7 @@ def render_previews(objs, out_dir: str, cfg: dict) -> dict:
 
 
 def _turntable(scene, objs, lo, hi, frames, samples, out_dir):
-    pivot = bpy.data.objects.new("cb_turntable", None)
+    pivot = bpy.data.objects.new("gb_turntable", None)
     scene.collection.objects.link(pivot)
     for ob in objs:
         ob.parent = pivot

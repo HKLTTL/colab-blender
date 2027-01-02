@@ -30,13 +30,13 @@ EMIT_CHANNELS = {
     "alpha": "Alpha",
 }
 DEFAULTS = {"basecolor": (0.8, 0.8, 0.8, 1), "roughness": 0.5, "metallic": 0.0, "emission": (0, 0, 0, 1), "alpha": 1.0}
-BAKE_UV = "cb_bake_uv"
+BAKE_UV = "gb_bake_uv"
 
 
 # ----------------------------------------------------------------------------- analysis
 
 def default_material():
-    mat = bpy.data.materials.get("cb_default") or bpy.data.materials.new("cb_default")
+    mat = bpy.data.materials.get("gb_default") or bpy.data.materials.new("gb_default")
     mat.use_nodes = True
     return mat
 
@@ -296,7 +296,7 @@ def bake(targets, size: int, maps: list[str], name: str, tex_dir: str, high=None
     img_nodes = {}
     for m in host_mats:
         n = m.node_tree.nodes.new("ShaderNodeTexImage")
-        n.name = "cb_bake_target"
+        n.name = "gb_bake_target"
         img_nodes[m.name] = n
 
     if s2a:

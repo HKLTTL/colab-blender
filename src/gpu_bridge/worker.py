@@ -5,32 +5,18 @@ from __future__ import annotations
 import shutil
 import threading
 import time
-from collections.abc import Callable
-
-from gpu_bridge.jobs import CBError, JobRecord
 
 from .artifacts import public
-from .backends import public_gpu
+from .backends.base import public_gpu
 from .bridge import Bridge
-from .errors import error_dict
-from .workloads.base import RunContext
+from .context import RunContext
+from .errors import BridgeError, error_dict
 
 STOP_MESSAGES = {
     "CANCELLED": "Cancelled by the client",
     "TIMEOUT": "The job exceeded its time limit",
     "RUNTIME_LOST": "The bridge shut down while the job was running",
 }
-
-
-class _Record(JobRecord):
-    """the record gpu_bridge's backends write to, mirrored into the bridge's store."""
-
-    def __init__(self, job_id: str, out_dir, on_update: Callable[[dict], None]):
-        self.data = {"job_id": job_id, "out_dir": str(out_dir)}
-        self._on_update = on_update
-
-    def save(self) -> None:
-        self._on_update(self.data)
 
 
 class Worker:
@@ -50,8 +36,7 @@ class Worker:
             time.sleep(0.25)
         self._reconcile()
         for backend in self.bridge.backends.values():
-            if backend.supported:
-                self._threads.append(threading.Thread(target=self._loop, args=(backend.id,), name=f"jobs-{backend.id}"))
+            self._threads.append(threading.Thread(target=self._loop, args=(backend.id,), name=f"jobs-{backend.id}"))
         self._threads.append(threading.Thread(target=self._housekeeping, name="housekeeping"))
         for t in self._threads:
             t.start()
@@ -65,8 +50,6 @@ class Worker:
         self._threads = []
         for w in self.bridge.workloads.values():
             w.close()
-        for b in self.bridge.backends.values():
-            b.disconnect()
         self.bridge.worker_lock.release()
 
     def idle_seconds(self) -> float:
@@ -78,7 +61,7 @@ class Worker:
         """We hold the lock, so jobs still marked running belong to a process that died."""
         for job in self.bridge.store.running():
             try:
-                self.bridge.backends[job["backend"]].release_lost(job["id"])
+                self.bridge.backends[job["backend"]].release_lost(job)
             except Exception as e:
                 print(f"Could not stop the remote side of {job['id']}: {type(e).__name__}", flush=True)
             self.bridge.store.finish(job["id"], "failed", error=error_dict(
@@ -129,43 +112,38 @@ class Worker:
             d.mkdir(parents=True, exist_ok=True)
         t0 = time.monotonic()
         done = threading.Event()
-        rec = _Record(job_id, out_dir, lambda d: store.progress(
-            job_id, d.get("stage"), public_gpu(d.get("gpu")), d.get("runtime_id")))
+
+        def progress(stage=None, gpu=None, runtime_id=None):
+            store.progress(job_id, stage, public_gpu(gpu), runtime_id)
+
+        def artifact(artifact_id):
+            return self.bridge.artifacts.get(artifact_id, job["client"]), self.bridge.artifacts.path(artifact_id)
+
         with open(logs / f"{job_id}.log", "w", encoding="utf-8") as log_file:
-            ctx = RunContext(lambda msg, verbose=False: print(msg, file=log_file, flush=True))
+            ctx = RunContext(lambda msg: print(msg, file=log_file, flush=True), progress)
             supervisor = threading.Thread(target=self._supervise, args=(job, ctx, done), daemon=True)
             supervisor.start()
             outputs, metrics, error, state = None, {}, None, "failed"
             try:
                 workload = self.bridge.workloads[job["workload"]]
-                backend = self.bridge.backends[job["backend"]]
-                data = workload.parse(job["operation"], request["input"])
-                runtime = {"gpu": request["runtime"]["gpu"] or "T4", "timeout_minutes": request["timeout_minutes"],
-                           "job_id": job_id}
-
-                def artifact(artifact_id):
-                    return self.bridge.artifacts.get(artifact_id, job["client"]), self.bridge.artifacts.path(artifact_id)
-
-                plan = workload.prepare(job["operation"], data, job["client"], runtime, in_dir, artifact)
-                plan.job.update(job_id=job_id)
-                plan.job.setdefault("runtime", {k: runtime[k] for k in ("gpu", "timeout_minutes")})
-                backend.connect(rec)
-                backend.execute(workload, plan, rec, ctx)
-                if rec.data.get("state") != "succeeded":
-                    e = rec.data.get("error") or {}
-                    raise CBError(e.get("code", "WORKER_CRASH"), e.get("message", "The worker failed"), e.get("hint", ""))
-                rec.update(stage="finalize")
-                files, metrics = workload.collect(data, out_dir, rec.data.get("summary") or {})
+                operation, runtime = job["operation"], request["runtime"]
+                data = workload.parse(operation, request["input"])
+                plan = workload.prepare(operation, data, job["client"], artifact)
+                plan.job.update(job_id=job_id, runtime=runtime)
+                summary = self.bridge.backends[job["backend"]].execute(workload, plan, work, runtime, ctx)
+                progress(stage="finalize")
+                files, metrics = workload.collect(operation, data, out_dir, summary)
                 outputs = [public(self.bridge.artifacts.add(f.path, job["client"], f.filename, job_id)) for f in files]
                 state = "succeeded"
-            except CBError as e:
+            except BridgeError as e:
                 code = ctx.reason or e.code
                 if code == "CANCELLED":
                     state = "cancelled"
+                ctx.log(f"ERROR [{code}] {e.message}")
                 error = error_dict(code, STOP_MESSAGES.get(ctx.reason, e.message) if ctx.reason else e.message, e.hint)
             except Exception as e:
                 ctx.log(f"{type(e).__name__}: {e}")
-                error = error_dict("INTERNAL", f"Unexpected {type(e).__name__}", "See the bridge's job log.")
+                error = error_dict("INTERNAL", f"Unexpected {type(e).__name__}", "See the job log.")
             finally:
                 done.set()
                 supervisor.join()

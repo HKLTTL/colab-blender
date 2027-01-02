@@ -8,7 +8,7 @@ import runpy
 
 import bpy
 
-from . import cbkit
+from . import kit
 from .util import call_op, log
 
 GEOMETRY_TYPES = {"MESH", "CURVE", "SURFACE", "META", "FONT", "CURVES", "POINTCLOUD"}
@@ -26,10 +26,10 @@ def run_script(path: str, params: dict, asset_name: str) -> None:
     init_globals = {
         "PARAMS": params or {},
         "ASSET_NAME": asset_name,
-        "cbkit": cbkit,
+        "kit": kit,
         "__file__": path,
     }
-    ns = runpy.run_path(path, init_globals=init_globals, run_name="__cb_build__")
+    ns = runpy.run_path(path, init_globals=init_globals, run_name="__build__")
     # Optional convention: a build(params) function instead of top-level code.
     if callable(ns.get("build")):
         ns["build"](params or {})
@@ -71,7 +71,7 @@ def import_generated(path: str, material: dict | None = None) -> None:
         if ob.type != "MESH":
             continue
         if material:  # explicit override, e.g. {"color": "#8a8f98", "roughness": 0.4, "metallic": 1}
-            cbkit.assign(ob, cbkit.pbr("generated", **material))
+            kit.assign(ob, kit.pbr("generated", **material))
         elif ob.data.color_attributes and not ob.data.materials:
             ob.data.materials.clear()
             ob.data.materials.append(vertex_color_material(ob.data.color_attributes[0].name))

@@ -1,12 +1,13 @@
-"""Workloads: what can run. Each one validates input, prepares a worker job, and collects the outputs."""
+"""Workloads: what can run. Each is a folder that implements base.Workload; add a new one to ALL."""
 
 from ..settings import Settings
-from .base import Operation, Output, Plan, Workload
+from .base import Workload
 from .blender import BlenderWorkload
 from .gpt_sovits import GptSovitsWorkload
 
-__all__ = ["Operation", "Output", "Plan", "Workload", "all_workloads"]
+ALL: tuple[type[Workload], ...] = (BlenderWorkload, GptSovitsWorkload)
+IDS = tuple(w.id for w in ALL)
 
 
-def all_workloads(settings: Settings) -> dict[str, Workload]:
-    return {w.id: w for w in (GptSovitsWorkload(settings), BlenderWorkload(settings))}
+def load_workloads(settings: Settings) -> dict[str, Workload]:
+    return {w.id: w(settings) for w in ALL}

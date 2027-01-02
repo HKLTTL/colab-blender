@@ -14,9 +14,8 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from gpu_bridge.remote.gpt_sovits import setup
-
-from .errors import BridgeError
+from ...errors import BridgeError
+from .remote import setup
 
 Language = Literal["en", "yue"]
 
@@ -59,7 +58,7 @@ class Voices:
 
         def bad(message: str) -> BridgeError:
             return BridgeError("VOICE_PROFILE_INVALID", f"Voice profile '{voice_id}': {message}",
-                               "An operator must fix it (gpu-bridge voice check).")
+                               "An operator must fix it (gpu-bridge doctor gpt-sovits).")
 
         try:
             profile = Profile.model_validate(yaml.safe_load((base / "profile.yaml").read_text("utf-8")))

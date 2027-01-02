@@ -8,24 +8,28 @@ import json
 import os
 import re
 import secrets
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from pathlib import Path
 
 from .errors import BridgeError
-
-WORKLOADS = ("gpt-sovits", "blender")
-BACKENDS = ("local", "colab")
 
 
 @dataclass(frozen=True)
 class Client:
     id: str
     backends: tuple[str, ...] = ("local",)
-    workloads: tuple[str, ...] = WORKLOADS
+    workloads: tuple[str, ...] = ()
+    trusted: bool = False  # may use everything, including operations that run code. Never set for API clients
+
+    def may_use_backend(self, backend: str) -> bool:
+        return self.trusted or backend in self.backends
+
+    def may_use_workload(self, workload: str) -> bool:
+        return self.trusted or workload in self.workloads
 
 
 # MCP and CLI callers already run as the operator's own OS user.
-OPERATOR = Client("operator", BACKENDS, WORKLOADS)
+OPERATOR = Client("operator", trusted=True)
 
 
 def _digest(token: str) -> str:
@@ -63,7 +67,8 @@ class ClientRegistry:
         if any(r["id"] == client.id for r in rows):
             raise BridgeError("CONFIG", f"Client '{client.id}' already exists", "Remove it first to issue a new token.")
         token = "gb_" + secrets.token_urlsafe(32)
-        self._write([*rows, {**asdict(client), "token_sha256": _digest(token)}])
+        self._write([*rows, {
+            "id": client.id, "backends": client.backends, "workloads": client.workloads, "token_sha256": _digest(token)}])
         return token
 
     def remove(self, client_id: str) -> None:

@@ -6,7 +6,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from .errors import BridgeError
+from ...errors import BridgeError
 
 
 def missing_tools() -> list[str]:

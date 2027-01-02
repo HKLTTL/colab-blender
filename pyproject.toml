@@ -3,9 +3,9 @@ requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "colab-blender"
-version = "0.1.0"
-description = "Run headless Blender on a free Google Colab T4 GPU and get production-ready 3D assets back. Agent-friendly CLI + MCP server."
+name = "gpu-bridge"
+version = "0.2.0"
+description = "Run GPU workloads (Blender, GPT-SoVITS) on local or Colab GPUs behind one job queue: REST API, MCP server and CLI."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
@@ -24,16 +24,13 @@ server = ["starlette>=0.40", "uvicorn>=0.30"]
 dev = ["pytest>=8", "ruff>=0.5", "httpx2>=2.0"]
 
 [project.scripts]
-cb = "gpu_bridge.job_cli:main"
-colab-blender = "gpu_bridge.job_cli:main"
-colab-blender-mcp = "gpu_bridge.mcp_server:main"
 gpu-bridge = "gpu_bridge.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-gpu_bridge = ["remote/**/*.py", "remote/gpt_sovits/requirements*", "templates/*"]
+gpu_bridge = ["workloads/*/remote/**/*", "templates/*"]
 
 [tool.ruff]
 line-length = 110

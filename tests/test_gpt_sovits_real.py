@@ -15,12 +15,12 @@ from pathlib import Path
 import pytest
 from starlette.testclient import TestClient
 
-from gpu_bridge import audio
 from gpu_bridge.api import create_app
 from gpu_bridge.bridge import Bridge
 from gpu_bridge.clients import Client, ClientRegistry
 from gpu_bridge.settings import Settings
 from gpu_bridge.worker import Worker
+from gpu_bridge.workloads.gpt_sovits import audio
 
 HOME, VOICES, VOICE = (os.environ.get(f"GPU_BRIDGE_TEST_{k}") for k in ("SOVITS_HOME", "VOICES", "VOICE"))
 pytestmark = pytest.mark.skipif(not (HOME and VOICES and VOICE), reason="no GPT-SoVITS installation configured")
@@ -32,13 +32,12 @@ LINES = {
 }
 
 
-def test_real_lines(tmp_path, monkeypatch):
+def test_real_lines(tmp_path, env):
     device = os.environ.get("GPU_BRIDGE_TEST_DEVICE", "cuda")
-    (tmp_path / ".env").write_text(f"GPT_SOVITS_HOME={Path(HOME).as_posix()}\nGPT_SOVITS_DEVICE={device}\n"
-                                   f"GPU_BRIDGE_VOICES_DIR={Path(VOICES).as_posix()}\n")
-    monkeypatch.setenv("COLAB_BLENDER_ENV", str(tmp_path / ".env"))
+    env.write_text(f"GPU_BRIDGE_GPT_SOVITS_HOME={Path(HOME).as_posix()}\nGPU_BRIDGE_GPT_SOVITS_DEVICE={device}\n"
+                   f"GPU_BRIDGE_VOICES_DIR={Path(VOICES).as_posix()}\n")
     bridge = Bridge(Settings.load())
-    auth = {"Authorization": "Bearer " + ClientRegistry(bridge.settings.clients_file).add(Client("test"))}
+    auth = {"Authorization": "Bearer " + ClientRegistry(bridge.settings.clients_file).add(Client("test", workloads=("gpt-sovits",)))}
     out = Path(os.environ.get("GPU_BRIDGE_TEST_OUT", tmp_path))
     metrics = {}
     with TestClient(create_app(bridge, Worker(bridge)), headers=auth) as http:

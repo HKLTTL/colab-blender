@@ -102,6 +102,10 @@ class Store:
         with self._db() as db:
             return _job(db.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone())
 
+    def jobs(self, limit: int) -> list[dict]:
+        with self._db() as db:
+            return [_job(r) for r in db.execute("SELECT * FROM jobs ORDER BY created_at DESC, rowid DESC LIMIT ?", (limit,))]
+
     def running(self) -> list[dict]:
         with self._db() as db:
             return [_job(r) for r in db.execute("SELECT * FROM jobs WHERE state='running'")]
@@ -152,6 +156,15 @@ class Store:
     def artifact(self, artifact_id: str) -> dict | None:
         with self._db() as db:
             row = db.execute("SELECT * FROM artifacts WHERE id=? AND expires_at>?", (artifact_id, now())).fetchone()
+            return dict(row) if row else None
+
+    def reuse_artifact(self, client: str, filename: str, sha256: str, expires_at: str) -> dict | None:
+        """An identical input that the client already has, with a new expiry date."""
+        with self._db(write=True) as db:
+            row = db.execute("SELECT * FROM artifacts WHERE client=? AND filename=? AND sha256=? AND job_id IS NULL "
+                             "AND expires_at>?", (client, filename, sha256, now())).fetchone()
+            if row:
+                db.execute("UPDATE artifacts SET expires_at=max(expires_at, ?) WHERE id=?", (expires_at, row["id"]))
             return dict(row) if row else None
 
     def drop_expired(self) -> list[str]:

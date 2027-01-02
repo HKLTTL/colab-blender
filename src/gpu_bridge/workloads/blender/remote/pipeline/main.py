@@ -38,7 +38,7 @@ def run(job: dict, in_dir: str, out_dir: str) -> dict:
     # 1. Scene + device
     source.empty_scene()
     scene = bpy.context.scene
-    device = gpu.setup_cycles(scene, job.get("runtime", {}).get("cycles_device"))
+    device = gpu.setup_cycles(scene, job.get("cycles_device"))
 
     # 2. Source
     if src["type"] == "script":

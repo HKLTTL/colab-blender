@@ -1,4 +1,4 @@
-"""cbkit: small helper library injected into build scripts as the global `cbkit`.
+"""kit: small helper library injected into build scripts as the global `kit`.
 
 Everything here is plain bpy; scripts may ignore it entirely. Procedural
 materials are fine: the pipeline bakes them to PBR textures on the GPU.

@@ -1,18 +1,18 @@
-"""Job specification (job.yaml) -> validated, preset-resolved job dict for the worker."""
+"""The `build` input (docs/BLENDER.md) -> validated, preset-resolved job for the pipeline."""
 
 from __future__ import annotations
 
-import datetime as dt
 import glob
 import os
-import re
-import secrets
+from pathlib import Path
 from typing import Any, Literal
 
-import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from ...errors import BridgeError
+
 MAPS = Literal["basecolor", "roughness", "metallic", "normal", "ao", "emission", "alpha"]
+SCRIPT_OR_MODEL = {"script": "script", "import": "file", "generate": "image"}  # source.type -> its file field
 FORMATS = Literal["glb", "gltf", "fbx", "usdz", "usd", "obj", "stl", "ply", "blend"]
 
 # Recommended presets. `standard` is the default: GLB is the master interchange format
@@ -130,21 +130,7 @@ class QA(_M):
     fail_on: list[str] | None = None
 
 
-GPU_TYPES = ("T4", "L4", "A100", "G4", "H100")  # all but T4 need a paid Colab plan
-GPU_CHOICES = (*GPU_TYPES, "any", "none")
-
-
-class Runtime(_M):
-    backend: Literal["colab", "local"] = "colab"
-    gpu: Literal["T4", "L4", "A100", "G4", "H100", "any", "none"] = "T4"
-    timeout_minutes: int = 60
-    blender_version: str | None = None
-    cycles_device: Literal["OPTIX", "CUDA", "CPU"] | None = None
-    release_runtime: bool = True
-
-
-class JobSpec(_M):
-    version: int = 1
+class BuildSpec(_M):
     name: str = Field(pattern=r"^[A-Za-z0-9_\-]+$")
     preset: Literal["standard", "web", "game", "ar", "hero", "print"] = "standard"
     source: Source
@@ -152,7 +138,10 @@ class JobSpec(_M):
     exports: list[FORMATS] | None = None
     previews: Previews = Field(default_factory=Previews)
     qa: QA = Field(default_factory=QA)
-    runtime: Runtime = Field(default_factory=Runtime)
+    blender_version: str | None = Field(None, pattern=r"^\d+\.\d+$", description="series to install, e.g. 4.5")
+    cycles_device: Literal["OPTIX", "CUDA", "CPU"] | None = None
+    files: dict[str, str] = Field(default_factory=dict, description="name on the runner -> artifactId; the CLI and "
+                                  "MCP fill this in from the paths in `source`")
 
 
 def _merge(base: dict, override: dict) -> dict:
@@ -165,24 +154,35 @@ def _merge(base: dict, override: dict) -> dict:
     return out
 
 
-def load(path: str) -> tuple[JobSpec, str]:
-    with open(path, encoding="utf-8") as f:
-        data = yaml.safe_load(f) or {}
-    return JobSpec.model_validate(data), os.path.dirname(os.path.abspath(path))
+def local_files(source: Source, base: Path) -> tuple[dict, dict[str, Path]]:
+    """Resolve the local paths in `source`. Returns (source with runner-relative names, {name: local path})."""
+    src = source.model_dump(exclude_none=True, exclude_unset=True, exclude={"extra_files"})
+    key = SCRIPT_OR_MODEL[source.type]
+    if not src.get(key):
+        return src, {}
+    main = Path(os.path.normpath(base / src[key]))
+    if not main.is_file():
+        raise BridgeError("INVALID_INPUT", f"source.{key}: {main} not found")
+    files = {main.name: main}
+    src[key] = main.name
+    for pattern in source.extra_files:
+        matches = [Path(os.path.normpath(m)) for m in glob.glob(str(base / pattern), recursive=True)]
+        if not matches:
+            raise BridgeError("INVALID_INPUT", f"source.extra_files: nothing matches {pattern}")
+        for m in matches:
+            if m.is_file():
+                # keep the layout relative to the main file, so relative texture paths still resolve
+                inside = m.is_relative_to(main.parent)
+                files[m.relative_to(main.parent).as_posix() if inside else m.name] = m
+    return src, files
 
 
-def new_job_id(name: str) -> str:
-    stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
-    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:32]
-    return f"{slug}-{stamp}-{secrets.token_hex(2)}"
-
-
-def resolve(spec: JobSpec, base_dir: str, job_id: str | None = None) -> tuple[dict, dict[str, str]]:
-    """Return (worker job dict, {relative_input_path: absolute_local_path})."""
+def resolve(spec: BuildSpec) -> dict:
+    """The job for the in-Blender pipeline."""
     # Precedence: model defaults < preset < values the user actually wrote.
     preset = PRESETS[spec.preset]
     user = spec.model_dump(exclude_unset=True, exclude_none=True)
-    job = {}
+    job: dict[str, Any] = {"name": spec.name, "preset": spec.preset}
     for section, model in (("pipeline", Pipeline), ("previews", Previews), ("qa", QA)):
         job[section] = _merge(_merge(model().model_dump(exclude_none=True), preset.get(section, {})),
                               user.get(section, {}))
@@ -195,77 +195,48 @@ def resolve(spec: JobSpec, base_dir: str, job_id: str | None = None) -> tuple[di
         job["qa"]["max_tris"] = int(tt * 1.1)
     if spec.source.type == "generate" and "shading" not in user.get("pipeline", {}):
         job["pipeline"]["shading"] = "auto"  # marching-cubes meshes look faceted when flat-shaded
-    job["name"] = spec.name
-    job["job_id"] = job_id or new_job_id(spec.name)
-    job["preset"] = spec.preset
-
-    src = spec.source.model_dump(exclude_none=True)
-    inputs: dict[str, str] = {}
-
-    def add(path_field: str):
-        p = os.path.normpath(os.path.join(base_dir, src[path_field]))
-        if not os.path.isfile(p):
-            raise FileNotFoundError(f"source.{path_field}: {p} not found")
-        rel = os.path.basename(p)
-        inputs[rel] = p
-        src[path_field] = rel
-
-    if spec.source.type == "script":
-        add("script")
-    elif spec.source.type == "import":
-        main_dir = os.path.dirname(os.path.normpath(os.path.join(base_dir, src["file"])))
-        add("file")
-        for pattern in spec.source.extra_files:
-            matches = glob.glob(os.path.join(base_dir, pattern), recursive=True)
-            if not matches:
-                raise FileNotFoundError(f"source.extra_files: nothing matches {pattern}")
-            for m in map(os.path.normpath, matches):
-                if os.path.isfile(m):
-                    # keep layout relative to the main file so relative texture paths still resolve
-                    rel = os.path.relpath(m, main_dir).replace("\\", "/")
-                    if rel.startswith(".."):
-                        rel = os.path.basename(m)
-                    inputs[rel] = m
-    elif spec.source.type == "generate" and spec.source.image:
-        add("image")
-    src.pop("extra_files", None)
-    job["source"] = src
-    job["runtime"] = spec.runtime.model_dump(exclude_none=True)
-    return job, inputs
+    job["source"] = spec.source.model_dump(exclude_none=True, exclude={"extra_files"})
+    job["cycles_device"] = spec.cycles_device
+    return job
 
 
-def scaffold(name: str, kind: str) -> str:
-    """YAML template for `cb new`."""
-    body = {
-        "script": f"""source:
-  type: script
-  script: ./{name}.py        # bpy build script (see docs/AUTHORING.md)
-  params: {{}}""",
-        "import": """source:
-  type: import
-  file: ./model.fbx          # obj | fbx | glb/gltf | usd/usdz | ply | stl | abc | blend
-  extra_files: ["textures/*"]
-  # rotate_deg: [90, 0, 0]    # fix up-axis if the import lies on its side""",
-        "generate": """source:
-  type: generate
-  prompt: "a weathered bronze oil lantern"   # or image: ./reference.png
-  generator: triposr          # triposr (MIT) | hunyuan3d-mini (non-commercial)
-  seed: 42
-  # rotate_deg: [0, 0, 0]""",
+def scaffold(kind: str, name: str) -> dict[str, str]:
+    """Files for `gpu-bridge new`."""
+    source = {
+        "script": f"""    type: script
+    script: ./{name}.py          # bpy build script (docs/BLENDER_SCRIPTS.md)
+    params: {{}}""",
+        "import": """    type: import
+    file: ./model.fbx            # obj | fbx | glb/gltf | usd/usdz | ply | stl | abc | blend
+    extra_files: ["textures/*"]
+    # rotate_deg: [90, 0, 0]     # fix the up-axis if the import lies on its side""",
+        "generate": """    type: generate
+    prompt: "a weathered bronze oil lantern"   # or image: ./reference.png
+    generator: triposr           # triposr (MIT) | hunyuan3d-mini (non-commercial)
+    seed: 42""",
     }[kind]
-    return f"""version: 1
-name: {name}
-preset: standard             # standard | web | game | ar | hero | print
-{body}
-pipeline:
-  target_size_m: null        # e.g. 0.9 -> longest side 0.9 m
-  # texture_size: 2048
-  # lods: [1.0, 0.5, 0.25]
-# exports: [glb, fbx, usdz, blend]
-previews:
-  turntable_frames: 72
+    files = {"job.yaml": f"""workload: blender
+operation: build
+backend: colab                   # colab | local
 runtime:
-  backend: colab             # colab | local
-  gpu: T4                    # T4 | L4 | A100 | G4 | H100 (paid except T4) | any | none
-  timeout_minutes: 60
-"""
+  gpu: T4                        # Colab only. T4 | L4 | A100 | G4 | H100 (paid except T4) | none
+  timeoutMinutes: 60
+input:                           # docs/BLENDER.md
+  name: {name}
+  preset: standard               # standard | web | game | ar | hero | print
+  source:
+{source}
+  pipeline:
+    target_size_m: null          # e.g. 0.9 -> longest side 0.9 m
+  previews:
+    turntable_frames: 72
+"""}
+    if kind == "script":
+        files[f"{name}.py"] = '''"""Build script: create mesh objects in metres, Z up, floor at Z=0.
+Globals: PARAMS, ASSET_NAME, kit. See docs/BLENDER_SCRIPTS.md."""
+
+mat = kit.pbr("body", color="#8899aa", roughness=0.4)
+body = kit.box("body", size=(0.4, 0.4, 0.4), location=(0, 0, 0.2), material=mat)
+kit.bevel(body, width=0.01)
+'''
+    return files

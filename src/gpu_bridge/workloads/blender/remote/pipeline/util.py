@@ -12,7 +12,7 @@ _T0 = time.time()
 
 
 def log(msg: str) -> None:
-    print(f"[cb {time.time() - _T0:7.1f}s] {msg}", flush=True)
+    print(f"[blender {time.time() - _T0:7.1f}s] {msg}", flush=True)
 
 
 def call_op(op, **kwargs):
