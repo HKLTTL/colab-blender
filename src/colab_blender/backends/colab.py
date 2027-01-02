@@ -1,4 +1,4 @@
-"""Colab backend: GCS hand-off + your signed-in Chrome running the runner notebook on a free T4."""
+"""Colab backend: GCS hand-off + your signed-in Chrome running the runner notebook on a Colab GPU."""
 
 from __future__ import annotations
 
@@ -65,13 +65,15 @@ def run(cfg: Config, job: dict, inputs: dict[str, str], rec: JobRecord, log) -> 
     st, manifest_url = prepare(cfg, job, inputs, log)
     jid = job["job_id"]
     rec.update(state="launching", gcs_prefix=f"gs://{cfg.gcs_bucket}/{st.key(jid, '')}")
-    allow_cpu = job["runtime"].get("gpu") == "none"
+    gpu = job["runtime"].get("gpu", "T4")
+    allow_cpu = gpu == "none"
     timeout_s = job["runtime"].get("timeout_minutes", 60) * 60
     out_dir = rec.data["out_dir"]
 
     with ColabSession(cfg, log) as cs:
         try:
-            cs.open_notebook()
+            log(f"Profile: {cfg.profile}, requested GPU: {gpu}")
+            cs.open_notebook(gpu)
             cs.inject_manifest(param_cell_text(manifest_url), PARAM_MARKER)
             acc = cs.check_accelerator()
             if not allow_cpu and acc.get("accelerator") not in (None, "", "GPU"):
@@ -145,7 +147,8 @@ def fetch(cfg: Config, rec: JobRecord, log) -> dict | None:
     if status and status.get("state") in ("succeeded", "failed", "cancelled"):
         if not os.path.exists(os.path.join(rec.data["out_dir"], "report.json")):
             _fetch(st, jid, rec.data["out_dir"], log)
-        rec.update(state=status["state"], error=status.get("error"), summary=status.get("summary"))
+        rec.update(state=status["state"], error=status.get("error"), summary=status.get("summary"),
+                   gpu=status.get("gpu"))
     return status
 
 

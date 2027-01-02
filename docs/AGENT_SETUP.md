@@ -62,8 +62,8 @@ Any client that speaks MCP over stdio can use the same `command` + `env` pair.
 |---|---|---|
 | `new_job` | name, source_type, directory? | scaffolds job.yaml (+ starter script) |
 | `validate_job` | job_file | resolved job with presets |
-| `submit_job` | job_file, backend? | detached; returns `job_id` |
+| `submit_job` | job_file, backend?, gpu?, profile? | detached; returns `job_id` |
 | `wait_for_job` | job_id, max_wait_seconds=600 | call again if still running |
 | `get_job_status` | job_id | result JSON (see WORKFLOW.md) |
 | `get_job_logs` | job_id, tail_chars | Blender output / tracebacks |
-| `list_jobs`, `cancel_job`, `doctor`, `presets` | | |
+| `list_jobs`, `cancel_job`, `list_profiles`, `doctor`, `presets` | | |

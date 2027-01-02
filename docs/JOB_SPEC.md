@@ -62,7 +62,8 @@ qa:
 
 runtime:
   backend: colab              # colab | local
-  gpu: T4                     # T4 | any | none (none = allow CPU-only runtime)
+  gpu: T4                     # T4 (free) | L4 | A100 | G4 | H100 (paid plans) | any | none
+                              # any = accept whatever the notebook gets; none = allow CPU-only runtime
   timeout_minutes: 60
   blender_version: "4.5"      # series; latest patch release is used
   cycles_device: null         # OPTIX | CUDA | CPU (auto: OptiX when the driver has it)

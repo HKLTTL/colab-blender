@@ -33,6 +33,10 @@ PIPELINE_MAIN = os.path.join(HERE, "pipeline", "main.py")
 NOISY = re.compile(r"^(Fra:\d+|\s*\| ?Sample|.*Remaining:|.*Synchronizing|.*Updating |.*Loading render kernels)")
 
 
+# runtime.gpu -> what nvidia-smi calls that card
+GPU_NAMES = {"T4": r"\bT4\b", "L4": r"\bL4\b", "A100": r"\bA100\b", "H100": r"\bH100\b", "G4": r"\bRTX PRO 6000\b"}
+
+
 class JobError(Exception):
     """Failure with a machine-readable code (see docs/WORKFLOW.md#error-codes)."""
 
@@ -151,6 +155,20 @@ def gpu_info() -> dict | None:
     return {"name": name, "memory": mem, "driver": driver}
 
 
+def check_gpu(requested: str, gpu: dict | None, require_gpu: bool = True) -> None:
+    """Stop early if Colab assigned no GPU, or a different one (it can substitute, at a different price)."""
+    if not gpu:
+        if require_gpu:
+            raise JobError("NO_GPU", "Runtime has no GPU attached",
+                           "GPUs are not always available. Retry later, choose another runtime.gpu, or set it to none.")
+        return
+    pattern = GPU_NAMES.get(requested)
+    if pattern and not re.search(pattern, gpu["name"]):
+        raise JobError("GPU_MISMATCH", f"Requested {requested}, but Colab assigned {gpu['name']}",
+                       "Paid GPUs need a Colab plan with compute units. Retry, choose another runtime.gpu, "
+                       "or use runtime.gpu: any to accept whatever the notebook gets.")
+
+
 def optix_available() -> bool:
     try:
         out = subprocess.run(["ldconfig", "-p"], capture_output=True, text=True, timeout=30).stdout
@@ -264,9 +282,7 @@ def main_colab(manifest_url: str) -> None:
         gpu = gpu_info()
         rep.state["gpu"] = gpu
         rep.log(f"GPU: {gpu or 'none'}")
-        if not gpu and manifest.get("require_gpu", True):
-            raise JobError("NO_GPU", "Runtime has no GPU attached",
-                           "Free-tier GPUs are not always available. Retry later, or set runtime.gpu: none.")
+        check_gpu(job.get("runtime", {}).get("gpu", "any"), gpu, manifest.get("require_gpu", True))
         device = job.get("runtime", {}).get("cycles_device") or (
             ("OPTIX" if optix_available() else "CUDA") if gpu else None)
 

@@ -59,20 +59,53 @@ GPU-heavy final runs: 4K bakes, AI generation, turntables.
 |---|---|
 | `cb init` | create `.env` from the template |
 | `cb login` | one-time: sign the dedicated Chrome profile in to Google (and GitHub if the notebook repo is private) |
-| `cb doctor [--colab] [--json]` | verify config, GCS read/write/sign, Chrome, Colab sign-in |
+| `cb doctor [--colab [--gpu GPU]] [--json]` | verify config, GCS read/write/sign, Chrome, Colab sign-in |
+| `cb profile [list]` / `cb profile add NAME` | list or create account profiles |
 | `cb new NAME --type script\|import\|generate` | scaffold a job |
 | `cb validate JOB` | validate and print the resolved job |
-| `cb run JOB [--backend colab\|local] [--detach] [--json] [-v]` | run a job |
+| `cb run JOB [--backend colab\|local] [--gpu GPU] [--detach] [--json] [-v]` | run a job |
 | `cb run JOB --print-manifest` | upload only; paste the URL into the notebook by hand (debugging) |
 | `cb status ID [--wait] [--json]` | state; syncs outputs from GCS when finished |
 | `cb logs ID` | worker log (Blender stdout, script tracebacks) |
 | `cb fetch ID` | (re)download outputs of a finished Colab job |
 | `cb list` / `cb cancel ID` / `cb clean [ID]` | housekeeping (`clean` deletes the job's GCS files) |
 | `cb presets` | show the quality presets |
-| `cb notebook` | regenerate `notebooks/runner.ipynb` |
+| `cb notebook` | regenerate `notebooks/runner*.ipynb` (one per GPU type) |
+
+Every command accepts `--profile NAME`. Commands on an existing job (`status`, `logs`, `fetch`,
+`cancel`, `clean ID`) use the profile that ran it automatically.
+
+## Choosing a GPU
+
+Set `runtime.gpu` in job.yaml, or override it with `cb run --gpu`:
+
+| value | card | plan |
+|---|---|---|
+| `T4` *(default)* | Tesla T4, 16 GB | free or paid |
+| `L4` | L4, 24 GB | paid |
+| `G4` | RTX PRO 6000, 96 GB | paid |
+| `A100`, `H100` | AI cards without ray-tracing cores | paid |
+| `any` | whatever the notebook is saved with | – |
+| `none` | allow a CPU-only runtime | – |
+
+Availability depends on the plan. Paid GPUs spend the account's compute units, so agents should only
+request them when the user asks. Each type has its own notebook (`notebooks/runner-<gpu>.ipynb`),
+which must be on GitHub where `COLAB_NOTEBOOK_URL` points. If that URL is a custom notebook (e.g. on
+Drive), its saved GPU is used. Colab can assign a different GPU than requested; the worker then stops
+with `GPU_MISMATCH` before doing any work, unless `runtime.gpu` is `any`.
+
+## Account profiles
+
+`cb profile add work` creates `.env.work` next to `.env`. It has its own Chrome profile and port, and
+inherits everything else unless overridden. Then run `cb login --profile work` and
+`cb run job.yaml --profile work`. Set `COLAB_BLENDER_PROFILE` to change the default.
+
+Profiles are for accounts with different purposes, such as personal and work. There is no automatic
+switching, and agents must not change profile in response to `USAGE_LIMIT`: Colab prohibits using
+multiple accounts to get around limits.
 
 MCP: `colab-blender-mcp` (stdio) exposes `validate_job`, `submit_job`, `get_job_status`,
-`wait_for_job`, `get_job_logs`, `list_jobs`, `cancel_job`, `new_job`, `doctor`, `presets`.
+`wait_for_job`, `get_job_logs`, `list_jobs`, `cancel_job`, `new_job`, `list_profiles`, `doctor`, `presets`.
 
 ## Result JSON (`cb run --json`, `cb status --json`, MCP)
 
@@ -81,6 +114,9 @@ MCP: `colab-blender-mcp` (stdio) exposes `validate_job`, `submit_job`, `get_job_
   "job_id": "wooden-chair-20261231-203156-29ed",
   "state": "succeeded",            // submitting|launching|starting|running|succeeded|failed|cancelled
   "backend": "colab",
+  "profile": "default",
+  "gpu_requested": "T4",
+  "gpu": {"name": "Tesla T4", "memory": "15360 MiB", "driver": "…"},  // null until assigned
   "out_dir": "/abs/out/wooden-chair-…",
   "passed": true,                  // QA verdict (a job can succeed and still fail QA)
   "summary": {"triangles": 1744, "dimensions_m": [0.44, 0.42, 0.87], "failed_checks": [], "warnings": []},
@@ -111,7 +147,8 @@ MCP: `colab-blender-mcp` (stdio) exposes `validate_job`, `submit_job`, `get_job_
 | `CONFIG` / `STORAGE` | run `cb doctor` and fix `.env` / bucket permissions |
 | `NOT_SIGNED_IN` | ask the human to run `cb login` (needs a person) |
 | `BROWSER` | close the Chrome window left open by `cb login`; check `CHROME_DEBUG_PORT` |
-| `NO_GPU` | free-tier T4 unavailable right now: retry later, or `runtime.gpu: none` (CPU, slow) |
+| `NO_GPU` | requested GPU unavailable right now: retry later, or `runtime.gpu: none` (CPU, slow) |
+| `GPU_MISMATCH` | Colab assigned a different GPU: check the plan and compute units, retry, or pick another `runtime.gpu` |
 | `USAGE_LIMIT` | free Colab quota used up: wait (usually resets within a day). Don't switch accounts to get around it: Colab prohibits that |
 | `CAPTCHA` | a human must complete the check in the Chrome window |
 | `STARTUP_TIMEOUT` / `COLAB_UI` | look at `logs/colab.png`; Colab may have shown an unexpected dialog |
@@ -127,7 +164,7 @@ in to once with `cb login`) through Playwright:
 
 1. Inputs and the worker code are uploaded to your GCS bucket. A `manifest.json` lists **signed
    URLs only**: GET for inputs, PUT for status/log/outputs. Colab never sees credentials.
-2. Chrome opens `COLAB_NOTEBOOK_URL` (`notebooks/runner.ipynb`, whose metadata requests a T4),
+2. Chrome opens `COLAB_NOTEBOOK_URL` (`notebooks/runner.ipynb`, or `runner-<gpu>.ipynb`, whose metadata requests the GPU),
    writes the manifest URL into the `MANIFEST_URL` cell, and clicks **Runtime → Run all**. It
    answers the "not authored by Google" prompt and detects GPU/quota/captcha dialogs.
 3. The notebook checks `nvidia-smi`, installs Blender (latest patch of `BLENDER_VERSION`),
@@ -142,7 +179,7 @@ Limits to know:
 - Colab's free tier is meant for interactive use. This tool runs one job per session and
   releases the runtime straight away, but heavy unattended use may still be restricted by
   Google. Use your judgement.
-- Run one Colab job at a time, on one Google account.
+- Run one Colab job at a time. Don't spread jobs over several accounts to get more quota.
 
 ### Colab terms
 
