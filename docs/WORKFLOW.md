@@ -43,8 +43,9 @@ gpu-bridge run my_asset/job.yaml --json        # blocks until done, saves the ou
 1. `metrics.qualityChecksPassed` must be `true`. Read `report.md` for the warnings.
 2. Open `previews/beauty.png` and `previews/views/*.png`. Check the shape, proportions, orientation (Z-up, standing on the
    floor) and materials.
-3. If something is wrong, edit the script or job and run again. To iterate quickly on geometry, use `--backend local`,
-   or set `previews: {views: false, turntable_frames: 0}`.
+3. If something is wrong, edit the script or job and run again. To iterate quickly on geometry, use `--backend local`
+   with `previews: {turntable_frames: 0, resolution: 800, samples: 32}`. Without a GPU, always turn the turntable off: its
+   72 frames took about 35 s each on a laptop CPU, which exceeds the time limit.
 
 ## Commands
 

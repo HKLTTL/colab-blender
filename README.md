@@ -35,10 +35,10 @@ Needs Python 3.10+.
 pip install -e ".[mcp,server]"
 gpu-bridge init                   # creates .env; every setting is optional
 gpu-bridge doctor                 # what works here, and what is missing
-gpu-bridge run examples/wooden_chair/job.yaml --backend local     # needs Blender 4.5
+gpu-bridge run examples/wooden_chair/job-local.yaml      # needs Blender 4.5; no GPU required
 ```
 
-- Colab GPUs: [docs/COLAB.md](docs/COLAB.md), then drop `--backend local`.
+- Colab GPUs: [docs/COLAB.md](docs/COLAB.md), then run `examples/wooden_chair/job.yaml`.
 - Speech: `gpu-bridge setup gpt-sovits`, then [docs/GPT_SOVITS.md](docs/GPT_SOVITS.md).
 - REST API: `gpu-bridge client add my-app`, then `gpu-bridge serve`.
 
