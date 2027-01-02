@@ -39,11 +39,17 @@ def kill_tree(proc: subprocess.Popen) -> None:
 
 def spawn_detached(cmd: list[str], log_path: Path, env: dict[str, str]) -> None:
     """Start a process that outlives this one."""
-    kw = {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP} \
-        if sys.platform == "win32" else {"start_new_session": True}
     log_path.parent.mkdir(parents=True, exist_ok=True)
     with open(log_path, "a", encoding="utf-8") as log:
-        subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=log, stderr=log, env={**os.environ, **env}, **kw)
+        kw = {"stdin": subprocess.DEVNULL, "stdout": log, "stderr": log, "env": {**os.environ, **env}}
+        if sys.platform != "win32":
+            subprocess.Popen(cmd, start_new_session=True, **kw)
+            return
+        flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
+        try:  # leave the job object in which some MCP clients kill the server and all its children
+            subprocess.Popen(cmd, creationflags=flags | subprocess.CREATE_BREAKAWAY_FROM_JOB, **kw)
+        except PermissionError:  # the job object does not allow that
+            subprocess.Popen(cmd, creationflags=flags, **kw)
 
 
 def run_here(remote_dir: Path, plan: Plan, work: Path, ctx: RunContext) -> dict:

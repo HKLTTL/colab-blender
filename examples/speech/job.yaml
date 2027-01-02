@@ -1,0 +1,9 @@
+workload: gpt-sovits
+operation: synthesize
+backend: local
+input:
+  voiceProfileId: my-voice   # a folder in voices/, see docs/GPT_SOVITS.md
+  text: "Welcome back, traveller. The harbour is quiet tonight."
+  language: en               # en | yue
+  outputFormat: mp3
+  limits: {maxDurationSeconds: 15}

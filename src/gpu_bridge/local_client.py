@@ -24,19 +24,20 @@ from .workloads.base import validate
 
 FINAL = ("succeeded", "failed", "cancelled")
 WORKER_IDLE_MINUTES = "10"
+_worker_started: dict[Path, float] = {}  # state directory -> when this process last started a worker there
 
 
 class LocalClient:
     def __init__(self, settings: Settings | None = None):
         self.bridge = Bridge(settings or Settings.load())
-        self._worker_started = float("-inf")
 
     def ensure_worker(self) -> None:
         """Jobs run in a separate process, so they outlive this one. It exits by itself when idle."""
-        if time.monotonic() - self._worker_started < 15 or self.bridge.worker_lock.held():
-            return
-        self._worker_started = time.monotonic()
         settings = self.bridge.settings
+        if time.monotonic() - _worker_started.get(settings.state_dir, float("-inf")) < 15 \
+                or self.bridge.worker_lock.held():
+            return
+        _worker_started[settings.state_dir] = time.monotonic()
         spawn_detached([sys.executable, "-m", "gpu_bridge", "worker", "--idle-exit-minutes", WORKER_IDLE_MINUTES],
                        settings.state_dir / "logs" / "worker.log",
                        {"GPU_BRIDGE_ENV": str(settings.source)} if settings.source else {})

@@ -110,9 +110,8 @@ def test_doctor_checks_voices(queue, settings, capsys):
 def test_worker_is_started_once_with_the_same_configuration(settings, monkeypatch):
     spawned = []
     monkeypatch.setattr(local_client, "spawn_detached", lambda cmd, log, env: spawned.append((cmd, env)))
-    c = LocalClient(settings)
-    c.ensure_worker()
-    c.ensure_worker()
+    LocalClient(settings).ensure_worker()
+    LocalClient(settings).ensure_worker()  # every MCP call makes a new client
     assert len(spawned) == 1
     assert spawned[0][0][1:4] == ["-m", "gpu_bridge", "worker"] and spawned[0][1] == {"GPU_BRIDGE_ENV": str(settings.source)}
 

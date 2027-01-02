@@ -15,12 +15,13 @@ token, no code or Python package from this repository. Endpoints, schemas and er
 ## Testing with Colab
 
 The bridge drives Colab through a signed-in Chrome, so it runs on **your own PC**, not on a server. This is for
-your own tests: Colab's terms rule out using it as the backend of a live service ([details](GPU_BRIDGE.md#colab)).
+your own tests: Colab's terms rule out using it as the backend of a live service ([details](COLAB.md#terms)).
 
 On the PC, in this repository:
 
-1. Follow [SETUP.md](SETUP.md): bucket and key in `.env`, then `cb login` and `cb doctor --colab`.
-2. Add a voice profile, then `gpu-bridge voice check`.
+1. Follow [COLAB.md](COLAB.md): bucket and key in `.env`, then `gpu-bridge colab login` and
+   `gpu-bridge colab check --live`.
+2. Add a [voice profile](GPT_SOVITS.md#voice-profiles), then run `gpu-bridge doctor gpt-sovits`.
 3. Allow this one client to use Colab, and start the bridge:
 
    ```bash
@@ -32,7 +33,7 @@ On the PC, in this repository:
 
 In the application, set the base URL and token, and send `"backend": "colab"`. Every job starts a new runtime and
 installs several GB, so expect minutes per line, and set the client's polling deadline above the
-`GPU_BRIDGE_MAX_JOB_MINUTES` of 30.
+`GPU_BRIDGE_MAX_JOB_MINUTES` of 60.
 
 ### Application on a remote server
 

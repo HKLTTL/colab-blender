@@ -1,195 +1,109 @@
-# colab-blender workflow (the agent contract)
+# Workflow: the contract for agents
 
-This is the single source of truth for **any** coding agent (Claude Code, Codex, Antigravity,
-Cursor, …) or human using colab-blender. Agent-specific files (`CLAUDE.md`, `AGENTS.md`,
-`GEMINI.md`, `.claude/skills/colab-blender/SKILL.md`) only point here.
+The single source of truth for **any** coding agent or human running jobs from this machine. Applications use the
+[REST API](GPU_BRIDGE.md#rest-api) instead. Agent-specific files (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, the skill)
+only point here.
 
-## What it does
+## Job files
 
-`job.yaml` → free Google Colab **T4 GPU** → headless **Blender** → `out/<job_id>/`:
+Every workload uses the same YAML file, which is also the body of `POST /v1/jobs`:
 
+```yaml
+workload: blender            # blender | gpt-sovits
+operation: build             # see the workload's page
+backend: colab               # local | colab. Default: local
+runtime:                     # optional
+  gpu: T4                    # Colab only: T4 (default) | L4 | A100 | G4 | H100 | none
+  timeoutMinutes: 45         # default and maximum: GPU_BRIDGE_MAX_JOB_MINUTES (60)
+  profile: work              # Colab only: account profile
+input:                       # defined by the operation
+  name: wooden_chair
+  source: {type: script, script: ./chair.py}
 ```
-out/<job_id>/
-  model/       <name>.glb (+ _LOD1.._LODn.glb), <name>.fbx (all LODs), <name>.usdz, obj/, <name>.stl, <name>.blend
-  textures/    <name>_basecolor.png, _roughness, _metallic, _normal (OpenGL/glTF convention), _ao, _orm (packed R=AO G=Rough B=Metal)
-  previews/    beauty.png, views/{front,right,back,top}.png, wireframe.png, turntable.mp4
-  report.json  machine-readable QA (stats, checks, files)
-  report.md    human-readable QA
-  job.json     fully resolved job (presets applied)
-  logs/        worker.log (Blender output), status.json, colab.png (screenshot on Colab failures)
-```
 
-Three source types, all through the same pipeline:
-
-| `source.type` | input | typical use |
+| operation | input | page |
 |---|---|---|
-| `script` | a bpy build script ([AUTHORING.md](AUTHORING.md)) | agent-authored procedural models |
-| `import` | obj / fbx / glb / gltf / usd(z) / ply / stl / abc / blend (+ textures) | clean up, optimise and convert existing assets |
-| `generate` | `prompt` (text→image→3D) or `image` (image→3D) | AI generation: TripoSR (MIT) or Hunyuan3D-2mini (non-commercial) |
+| `blender` `build` | build script, model file or AI generation → every output of the pipeline | [BLENDER.md](BLENDER.md) |
+| `blender` `convert`, `generate` | restricted versions for API clients | [GPU_BRIDGE.md](GPU_BRIDGE.md#blender-for-api-clients) |
+| `gpt-sovits` `synthesize` | one line of text → MP3 or WAV | [GPT_SOVITS.md](GPT_SOVITS.md) |
 
-Pipeline per job: build or import → convert to meshes → join → clean up (merge doubles, loose
-and degenerate geometry, normals) → scale and origin → **retopology** (decimate or voxel-remesh
-to `target_tris` when over budget) → triangulate → UV unwrap → **GPU bake** of PBR maps (high→low
-when retopologised) → one clean Principled material → LODs → export → Cycles previews → QA,
-including a GLB re-import round-trip.
+Relative paths start at the job file. Local files are copied when you submit, so later edits don't affect a queued job.
 
-## The loop for agents
+## The loop
 
 ```bash
-cb new my_asset --type script        # scaffolds my_asset/job.yaml + my_asset/my_asset.py
-# ... write the build script (read docs/AUTHORING.md first) ...
-cb validate my_asset/job.yaml        # cheap: schema + presets + input files
-cb run my_asset/job.yaml --json      # blocks until done (Colab: ~4–15 min); prints the result JSON
-#   or: cb run ... --detach --json   -> {"job_id": ...};  then  cb status <job_id> --wait --json
+gpu-bridge new my_asset blender/script         # my_asset/job.yaml + my_asset/my_asset.py
+gpu-bridge validate my_asset/job.yaml          # cheap: schema, presets, files, and whether the backend is ready
+gpu-bridge run my_asset/job.yaml --json        # blocks until done, saves the outputs, prints the result
+#   or: run … --detach --json  ->  job ID --wait --json  ->  save ID --json
 ```
 
-Then **look at the results before you claim success**:
-1. `passed` must be `true`. Read `report_md` for the warnings.
-2. Open `previews.beauty` and `previews.view_front/right/top`, and check the shape, proportions,
-   orientation (Z-up, standing on the floor) and materials.
-3. If something is wrong, edit the script or job and run again. To iterate quickly on geometry,
-   use `--backend local`, or set `previews: {views: false, turntable_frames: 0}`.
+**Look at the results before you claim success.** For 3D assets:
 
-Use `runtime.backend: local` (needs a local Blender) for quick iterations. Use Colab for
-GPU-heavy final runs: 4K bakes, AI generation, turntables.
+1. `metrics.qualityChecksPassed` must be `true`. Read `report.md` for the warnings.
+2. Open `previews/beauty.png` and `previews/views/*.png`. Check the shape, proportions, orientation (Z-up, standing on the
+   floor) and materials.
+3. If something is wrong, edit the script or job and run again. To iterate quickly on geometry, use `--backend local`,
+   or set `previews: {views: false, turntable_frames: 0}`.
 
-## CLI reference
+## Commands
 
 | command | purpose |
 |---|---|
-| `cb init` | create `.env` from the template |
-| `cb login` | one-time: sign the dedicated Chrome profile in to Google (and GitHub if the notebook repo is private) |
-| `cb doctor [--colab [--gpu GPU]] [--json]` | verify config, GCS read/write/sign, Chrome, Colab sign-in |
-| `cb profile [list]` / `cb profile add NAME` | list or create account profiles |
-| `cb new NAME --type script\|import\|generate` | scaffold a job |
-| `cb validate JOB` | validate and print the resolved job |
-| `cb run JOB [--backend colab\|local] [--gpu GPU] [--detach] [--json] [-v]` | run a job |
-| `cb run JOB --print-manifest` | upload only; paste the URL into the notebook by hand (debugging) |
-| `cb status ID [--wait] [--json]` | state; syncs outputs from GCS when finished |
-| `cb logs ID` | worker log (Blender stdout, script tracebacks) |
-| `cb fetch ID` | (re)download outputs of a finished Colab job |
-| `cb list` / `cb cancel ID` / `cb clean [ID]` | housekeeping (`clean` deletes the job's GCS files) |
-| `cb presets` | show the quality presets |
-| `cb notebook` | regenerate `notebooks/runner*.ipynb` (one per GPU type) |
+| `new NAME TEMPLATE` | create a job file: `blender/script`, `blender/import`, `blender/generate`, `gpt-sovits/synthesize` |
+| `validate JOB` | check it and print the resolved input |
+| `run JOB [--detach] [--out DIR] [--json]` | run it and save the outputs to `GPU_BRIDGE_OUTPUT_DIR/<job id>/` |
+| `job ID [--wait] [--json]` | state, stage, GPU, metrics, error |
+| `log ID` | the job's log, with Blender output and script tracebacks |
+| `save ID [--out DIR]` | copy a finished job's outputs; never overwrites |
+| `list`, `cancel ID`, `upload FILE` | recent jobs; stop one; register a file for an `artifactId` field |
+| `doctor [ID…]`, `health`, `capabilities` | what works here; readiness; input schemas |
+| `init`, `setup WORKLOAD` | create `.env`; install a workload on this host |
+| `client add\|list\|remove`, `serve` | REST API clients and server |
+| `worker`, `mcp` | execute jobs without the REST API; MCP server |
+| `colab login\|check\|profile\|notebooks` | the Colab backend: [COLAB.md](COLAB.md) |
 
-Every command accepts `--profile NAME`. Commands on an existing job (`status`, `logs`, `fetch`,
-`cancel`, `clean ID`) use the profile that ran it automatically.
+All start with `gpu-bridge`. `run` and `validate` accept `--backend`, `--gpu`, `--timeout-minutes` and `--profile`, which
+override the file.
 
-## Choosing a GPU
+Jobs run in a background worker that starts by itself, outlives the command, and exits after 10 idle minutes. One job
+runs at a time per backend; the others wait.
 
-Set `runtime.gpu` in job.yaml, or override it with `cb run --gpu`:
+## MCP tools
 
-| value | card | plan |
-|---|---|---|
-| `T4` *(default)* | Tesla T4, 16 GB | free or paid |
-| `L4` | L4, 24 GB | paid |
-| `G4` | RTX PRO 6000, 96 GB | paid |
-| `A100`, `H100` | AI cards without ray-tracing cores | paid |
-| `any` | whatever the notebook is saved with | – |
-| `none` | allow a CPU-only runtime | – |
+`gpu-bridge mcp` serves the same queue over stdio: `capabilities`, `validate_job`, `submit_job`, `get_job` (with
+`wait_seconds`), `get_job_log`, `list_jobs`, `cancel_job`, `upload_artifact`, `save_outputs`. Setup:
+[AGENT_SETUP.md](AGENT_SETUP.md).
 
-Availability depends on the plan. Paid GPUs spend the account's compute units, so agents should only
-request them when the user asks. Each type has its own notebook (`notebooks/runner-<gpu>.ipynb`),
-which must be on GitHub where `COLAB_NOTEBOOK_URL` points. If that URL is a custom notebook (e.g. on
-Drive), its saved GPU is used. Colab can assign a different GPU than requested; the worker then stops
-with `GPU_MISMATCH` before doing any work, unless `runtime.gpu` is `any`.
+Some MCP clients end every process they started when they close, including the worker. A job that was running then ends as
+`RUNTIME_LOST`. For long jobs with such a client, keep `gpu-bridge worker` running in a terminal.
 
-## Account profiles
-
-`cb profile add work` creates `.env.work` next to `.env`. It has its own Chrome profile and port, and
-inherits everything else unless overridden. Then run `cb login --profile work` and
-`cb run job.yaml --profile work`. Set `COLAB_BLENDER_PROFILE` to change the default.
-
-Profiles are for accounts with different purposes, such as personal and work. There is no automatic
-switching, and agents must not change profile in response to `USAGE_LIMIT`: Colab prohibits using
-multiple accounts to get around limits.
-
-MCP: `colab-blender-mcp` (stdio) exposes `validate_job`, `submit_job`, `get_job_status`,
-`wait_for_job`, `get_job_logs`, `list_jobs`, `cancel_job`, `new_job`, `list_profiles`, `doctor`, `presets`.
-The server's `bridge_*` tools belong to [GPU Bridge](GPU_BRIDGE.md), a separate job queue.
-
-## Result JSON (`cb run --json`, `cb status --json`, MCP)
+## Result
 
 ```json
 {
-  "job_id": "wooden-chair-20261231-203156-29ed",
-  "state": "succeeded",            // submitting|launching|starting|running|succeeded|failed|cancelled
-  "backend": "colab",
-  "profile": "default",
-  "gpu_requested": "T4",
-  "gpu": {"name": "Tesla T4", "memory": "15360 MiB", "driver": "…"},  // null until assigned
-  "out_dir": "/abs/out/wooden-chair-…",
-  "passed": true,                  // QA verdict (a job can succeed and still fail QA)
-  "summary": {"triangles": 1744, "dimensions_m": [0.44, 0.42, 0.87], "failed_checks": [], "warnings": []},
-  "files": {"glb": ["…/model/x.glb", "…/model/x_LOD1.glb"], "fbx": [...], "textures": [...]},
-  "previews": {"beauty": "…/previews/beauty.png", "view_front": "…", "wireframe": "…", "turntable": "…"},
-  "checks": [{"id": "over_budget", "status": "pass", "detail": "1744 tris (budget 55000)"}, ...],
-  "report": "…/report.json", "report_md": "…/report.md", "log": "…/logs/worker.log",
-  "error": null                    // or {"code": "...", "message": "...", "hint": "..."}
+  "id": "job-…", "workload": "blender", "operation": "build", "backend": "local",
+  "state": "succeeded", "stage": null, "progress": 1.0,
+  "gpu": {"name": "Tesla T4", "vramMb": 15360, "driver": "…", "cudaAvailable": true},
+  "metrics": {"qualityChecksPassed": true, "triangles": 1744, "dimensionsMetres": [0.44, 0.42, 0.87],
+              "failedChecks": [], "warnings": [], "runtimeSeconds": 18.3},
+  "outputs": [{"filename": "previews/beauty.png", "path": "/abs/out/job-…/previews/beauty.png", "artifactId": "art_…", "…": "…"}],
+  "outDir": "/abs/out/job-…",
+  "error": null
 }
 ```
+
+`outDir` and `path` appear once the outputs are saved. `gpu` is `null` on a host without an NVIDIA GPU. A 3D job can succeed
+and still fail its quality checks. Errors are `{"code", "message", "hint", "retryable"}`; all codes are in
+[GPU_BRIDGE.md](GPU_BRIDGE.md#errors).
 
 ## Exit codes
 
 | code | meaning |
 |---|---|
-| 0 | job succeeded (check `passed` for QA) |
-| 1 | job failed: pipeline error (e.g. exception in the build script) or a fatal QA check |
-| 2 | invalid job/config input |
-| 3 | infrastructure: no GPU, Colab usage limit, not signed in, GCS, browser… |
+| 0 | the job succeeded, or was queued with `--detach` |
+| 1 | the job failed, e.g. an exception in the build script |
+| 2 | invalid input |
+| 3 | infrastructure: configuration, GPU, quota, sign-in, bucket, browser |
 | 4 | timeout |
 | 130 | cancelled |
-
-## Error codes
-
-| code | what to do |
-|---|---|
-| `INVALID_JOB` | fix job.yaml or the paths in it |
-| `CONFIG` / `STORAGE` | run `cb doctor` and fix `.env` / bucket permissions |
-| `NOT_SIGNED_IN` | ask the human to run `cb login` (needs a person) |
-| `BROWSER` | close the Chrome window left open by `cb login`; check `CHROME_DEBUG_PORT` |
-| `NO_GPU` | requested GPU unavailable right now: retry later, or `runtime.gpu: none` (CPU, slow) |
-| `GPU_MISMATCH` | Colab assigned a different GPU: check the plan and compute units, retry, or pick another `runtime.gpu` |
-| `USAGE_LIMIT` | free Colab quota used up: wait (usually resets within a day). Don't switch accounts to get around it: Colab prohibits that |
-| `CAPTCHA` | a human must complete the check in the Chrome window |
-| `STARTUP_TIMEOUT` / `COLAB_UI` | look at `logs/colab.png`; Colab may have shown an unexpected dialog |
-| `RUNTIME_LOST` | runtime reclaimed or disconnected: rerun |
-| `PIPELINE_ERROR` | read `cb logs ID`; usually a bug in the build script |
-| `BLENDER_DOWNLOAD` | check `BLENDER_VERSION` / `runtime.blender_version` |
-| `TIMEOUT` | raise `runtime.timeout_minutes` or lighten previews/bakes |
-
-## How the Colab part works (and its limits)
-
-Free Colab has no API, so colab-blender drives **your own Chrome** (a dedicated profile you sign
-in to once with `cb login`) through Playwright:
-
-1. Inputs and the worker code are uploaded to your GCS bucket. A `manifest.json` lists **signed
-   URLs only**: GET for inputs, PUT for status/log/outputs. Colab never sees credentials.
-2. Chrome opens `COLAB_NOTEBOOK_URL` (`notebooks/runner.ipynb`, or `runner-<gpu>.ipynb`, whose metadata requests the GPU),
-   writes the manifest URL into the `MANIFEST_URL` cell, and clicks **Runtime → Run all**. It
-   answers the "not authored by Google" prompt and detects GPU/quota/captcha dialogs.
-3. The notebook checks `nvidia-smi`, installs Blender (latest patch of `BLENDER_VERSION`),
-   runs the pipeline with Cycles on OptiX/CUDA, sends heartbeats every 15 s, uploads
-   `outputs.tar.gz`, then **releases the runtime** (`runtime.unassign()`) so your free quota
-   isn't spent on an idle VM.
-4. The CLI polls `status.json`, downloads and unpacks the bundle into `out/<job_id>/`.
-
-Limits to know:
-- Free-tier T4s are **not guaranteed**. Availability and daily quota vary, so expect occasional `NO_GPU` / `USAGE_LIMIT`.
-- Sessions top out at a few hours and can be reclaimed. Keep jobs under ~1 hour.
-- Colab's free tier is meant for interactive use. This tool runs one job per session and
-  releases the runtime straight away, but heavy unattended use may still be restricted by
-  Google. Use your judgement.
-- Run one Colab job at a time. Don't spread jobs over several accounts to get more quota.
-
-### Colab terms
-
-Checked 2027-01-01 against the [Colab FAQ](https://research.google.com/colaboratory/faq.html) and
-[Colab terms](https://research.google.com/colaboratory/tos_v5.html). This is not legal advice.
-
-- Neither page mentions browser automation or batch rendering, so neither clearly allows this tool.
-- The free tier disallows "bypassing the notebook UI to interact primarily via a web UI" and remote
-  control such as SSH shells and remote desktops. Google may read these as covering this tool, and
-  can terminate such runtimes without warning.
-- All tiers disallow "using multiple accounts to work around access or resource usage restrictions".
-- The FAQ says a paid plan with a positive compute unit balance removes the free-tier restrictions.

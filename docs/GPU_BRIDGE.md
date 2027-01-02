@@ -1,55 +1,23 @@
-# GPU Bridge
+# GPU Bridge reference
 
-GPU Bridge runs GPU workloads on interchangeable backends, behind one job queue that REST, MCP and the
-command line share. It lives in this repository next to colab-blender, whose `cb` commands and MCP tools
-are unchanged.
-
-```text
-REST (/v1)   MCP (bridge_*)          cb / original MCP tools
-      \        /                               |
-   Bridge: jobs, artifacts (SQLite + files)    |
-          |                                    |
-   Workload: gpt-sovits | blender              |
-          |                                    |
-   Backend: local | colab  <-------------------+   (same backend code)
-```
-
-| path | contents |
-|---|---|
-| `src/gpu_bridge/bridge.py`, `store.py`, `artifacts.py` | job and artifact manager |
-| `src/gpu_bridge/worker.py` | executes jobs, one at a time per backend |
-| `src/gpu_bridge/backends.py` | backend contract; `local`, `colab`, `gcp` (placeholder) |
-| `src/gpu_bridge/workloads/` | workload contract; `gpt_sovits.py`, `blender.py` |
-| `src/gpu_bridge/api.py`, `mcp_tools.py`, `cli.py` | REST, MCP and command-line interfaces |
-| `src/colab_blender/worker/gpt_sovits/` | pinned installer and inference process, also shipped to Colab |
-
-## Status
-
-| feature | state |
-|---|---|
-| REST API, MCP tools, job lifecycle, crash recovery | tested |
-| GPT-SoVITS on the local backend, **CPU** | tested with real synthesis (Windows) |
-| GPT-SoVITS on a **CUDA GPU** (local Linux or Colab) | built, **never run**: no GPU was available |
-| Blender `convert` on the local backend | tested with real Blender |
-| Blender `convert` / `generate` on Colab | built, never run (the same is true of colab-blender itself) |
-| `gcp` backend that controls a remote VM | not implemented; [run the bridge on the VM](#google-cloud-vm) instead |
-| Training or fine-tuning voices | out of scope |
-
-## Quick start
-
-Needs Python 3.10+, and `ffmpeg` and `ffprobe` on PATH.
+Running jobs from this machine is described in [WORKFLOW.md](WORKFLOW.md). This page covers the REST API, operating the
+service, and the code.
 
 ```bash
 pip install -e ".[mcp,server]"
-gpu-bridge setup gpt-sovits       # Linux + NVIDIA GPU; on Windows set GPT_SOVITS_DEVICE=cpu (slow, for testing)
-gpu-bridge voice check            # after adding a voice profile, see below
-gpu-bridge health                 # what is ready, and why not
-gpu-bridge client add my-app  # prints the client's token once
+gpu-bridge init && gpu-bridge doctor
+gpu-bridge client add my-app      # prints the client's token once
 gpu-bridge serve                  # http://127.0.0.1:8750
 ```
 
-Settings are in `.env` ([.env.example](../.env.example)). Relative paths such as `./voices` start at the folder of the `.env`
-in use, which can be `~/.colab-blender/`; `gpu-bridge voice check` prints the folder when it is empty.
+## Settings
+
+All settings are `GPU_BRIDGE_*`, documented in [.env.example](../.env.example). The first file found wins: `$GPU_BRIDGE_ENV`,
+`./.env`, `~/.gpu-bridge/.env`. Environment variables override it. Relative paths start at that file's folder.
+
+Jobs, artifacts and logs are kept in `.gpu-bridge/` next to the `.env`, or in `~/.gpu-bridge/state/` for the one in your
+home folder. Each such folder is a separate queue. Inputs, outputs and logs are deleted after
+`GPU_BRIDGE_RETENTION_DAYS`; files that `run` or `save` copied to your output folder are yours.
 
 ## REST API
 
@@ -59,7 +27,7 @@ Every endpoint needs `Authorization: Bearer <token>`.
 
 | method | path | purpose |
 |---|---|---|
-| GET | `/v1/capabilities` | backends, actual local GPU, workloads, JSON schemas of inputs, voice profiles |
+| GET | `/v1/capabilities` | backends, actual local GPU, workloads, JSON schemas of inputs, presets, voice profiles |
 | GET | `/v1/health` | which workload/backend pairs are ready, and whether a worker runs |
 | POST | `/v1/artifacts` | upload an input: the raw file as the request body. Returns `artifactId` |
 | POST | `/v1/jobs` | submit. `202` for a new job, `200` when the `idempotencyKey` was already used |
@@ -115,105 +83,74 @@ queued, 1 when succeeded and otherwise `null`, because inference reports no frac
 - **Timeout:** `runtime.timeoutMinutes`, at most `GPU_BRIDGE_MAX_JOB_MINUTES`.
 - One job runs at a time per backend.
 
+### Blender for API clients
+
+`build` can run scripts, so API clients can't use it. They get two operations with uploaded files instead:
+
+| operation | input | backends |
+|---|---|---|
+| `convert` | `artifactId` of a GLB, binary STL or PLY | local, colab |
+| `generate` | `prompt`, or `artifactId` of a PNG or JPEG; `seed` | colab |
+
+Both also take `preset`, `exports`, `targetSizeMetres`, `textureSize` and `preview`; the schemas are in the capabilities.
+
 ### Errors
 
-Every error looks like `{"code", "message", "hint", "retryable"}`, in `error`.
+Every error looks like `{"code", "message", "hint", "retryable"}`, in `error`. The CLI and MCP use the same codes.
 
-| code | when |
+| code | when, and what to do |
 |---|---|
-| `UNAUTHORIZED` (401), `FORBIDDEN` (403) | bad token; workload or backend not allowed for this client |
+| `UNAUTHORIZED` (401), `FORBIDDEN` (403) | bad token; workload, backend or operation not allowed for this client |
 | `INVALID_INPUT`, `TEXT_TOO_LONG`, `UNSUPPORTED_LANGUAGE`, `UNSUPPORTED_WORKLOAD`, `UNSUPPORTED_OPERATION`, `UNSUPPORTED_BACKEND`, `VOICE_PROFILE_INVALID` (400) | rejected before any GPU work |
 | `PAID_GPU_NOT_APPROVED` (403) | GPU type not listed in `GPU_BRIDGE_PAID_GPUS` |
 | `NOT_FOUND` (404) | unknown, expired, or another client's |
+| `IDEMPOTENCY_CONFLICT` (409) | the key was used with a different request |
 | `PAYLOAD_TOO_LARGE` (413), `UNSUPPORTED_MEDIA_TYPE` (415) | uploads |
-| `QUEUE_FULL`, `RATE_LIMITED` (429), `BACKEND_NOT_READY` (503) | retryable |
+| `QUEUE_FULL`, `RATE_LIMITED` (429), `BACKEND_NOT_READY` (503) | retryable; `gpu-bridge doctor` explains the last one |
 | `OUTPUT_TOO_LONG`, `OUTPUT_TOO_LARGE` | the result broke `input.limits`. Speech is never truncated |
 | `RUNTIME_LOST`, `NO_GPU`, `STARTUP_TIMEOUT`, `UPLOAD_FAILED`, `STORAGE` | infrastructure, retryable |
-| `OUT_OF_MEMORY`, `TIMEOUT`, `SYNTHESIS_FAILED`, `ENCODING_FAILED`, `SETUP_FAILED`, `INTERNAL` | the job failed |
+| `PIPELINE_ERROR` | usually a bug in the build script: read the job log |
+| `OUT_OF_MEMORY`, `TIMEOUT`, `SYNTHESIS_FAILED`, `ENCODING_FAILED`, `SETUP_FAILED`, `BLENDER_DOWNLOAD`, `COMMAND_FAILED`, `WORKER_CRASH`, `INTERNAL` | the job failed |
+| `CONFIG` | fix `.env`; see the message |
+| `NOT_SIGNED_IN`, `CAPTCHA`, `BROWSER`, `COLAB_UI`, `USAGE_LIMIT`, `GPU_MISMATCH` | Colab: [what to do](COLAB.md#errors) |
 
-Colab jobs can also end with colab-blender's own codes, such as `USAGE_LIMIT`, `GPU_MISMATCH`, `NOT_SIGNED_IN`
-([WORKFLOW.md](WORKFLOW.md#error-codes)).
+## Security
 
-## MCP
+- `serve` refuses plain HTTP on anything but loopback. Pass `--tls-cert` and `--tls-key`, or put a TLS proxy or an SSH
+  tunnel in front.
+- Tokens are random 256-bit values, stored as SHA-256 in `secrets/`. Each client has its own workloads, backends, jobs and
+  artifacts. Revoke with `gpu-bridge client remove NAME`; it takes effect immediately.
+- **Nothing in the REST API runs code:** no scripts, commands, paths or URLs. Operations that can, currently Blender's
+  `build`, are marked `trusted`. The job queue itself refuses them for every API client, whatever its permissions, and the
+  capabilities don't list them.
+- The CLI and MCP server run as your own OS user. They act as the trusted `operator`, who sees all clients' jobs.
+- Uploads are typed by content, and GLB files that reference other files are refused.
+- A job's request, including spoken text, is removed from the database when the job ends, and speech is never logged.
 
-The existing `colab-blender-mcp` server has six extra tools: `bridge_capabilities`, `bridge_submit`,
-`bridge_job`, `bridge_cancel`, `bridge_upload` and `bridge_save_artifact`. They use the same queue as REST and
-act as the trusted `operator` client, because stdio MCP runs as your own user. If no worker runs, they start one
-in the background; it exits after 10 idle minutes.
+## Architecture
 
-`submit_job`, `cancel_job` and the other original tools still handle `job.yaml` jobs. The two kinds of job id
-are not interchangeable.
+```text
+cli.py   mcp_server.py   api.py          interfaces
+   \          |            |
+  local_client.py          |             local files, background worker
+          \                |
+           bridge.py  ------              checks, jobs, artifacts (store.py, artifacts.py)
+               |
+           worker.py                     executes jobs, one at a time per backend
+            /      \
+  workloads/        backends/            plugins
+       \              /
+     remote/run_job.py + workloads/<name>/remote/handler.py      runs next to the GPU
+```
 
-## GPT-SoVITS
+**Add a workload:** create `workloads/<name>/` with a `Workload` subclass in `__init__.py` ([contract](../src/gpu_bridge/workloads/base.py))
+and a `remote/handler.py` with `run(task)`, and add the class to `ALL` in `workloads/__init__.py`. Its schemas, CLI choices,
+templates, health checks and REST access follow from that. `remote/` is all that is shipped to a runtime.
 
-| | |
-|---|---|
-| upstream | [RVC-Boss/GPT-SoVITS](https://github.com/RVC-Boss/GPT-SoVITS), release `20250606v2pro` (commit `d7c2210`), MIT |
-| model | `v2ProPlus`, zero-shot from the profile's reference recording; fine-tuned weights are optional |
-| weights | [XXXXRT/GPT-SoVITS-Pretrained](https://huggingface.co/XXXXRT/GPT-SoVITS-Pretrained), which upstream's installer uses; tagged MIT. Pinned revision, SHA-256 checked |
-| environment | own venv: Python 3.11, PyTorch 2.7.0, CUDA 12.8; packages pinned in `requirements-*.txt` |
-| output | mono, 32 kHz; WAV, or MP3 at 48–160 kbps |
+**Add a backend:** implement `Backend` ([contract](../src/gpu_bridge/backends/base.py)) and add it to `ALL` in
+`backends/__init__.py`. Its job is to run `runner_bundle(workload.remote_dir)` somewhere and bring back `work/out`.
 
-Public languages are `en` and `yue`. `yue` maps to upstream's `yue` mode, which reads Latin words inside
-Cantonese as English. Mandarin, Japanese and Korean are left out: they need compiled packages and extra models.
-
-On the local backend the models stay loaded between jobs until the bridge stops. Each Colab job gets a fresh
-runtime, so it repeats the installation (several GB). Colab is therefore a poor fit for many short lines.
-
-### Voice profiles
-
-A profile is a directory `voices/<id>/` with `profile.yaml` and a reference recording. Start from
-[examples/voices/template](../examples/voices/template/profile.yaml.example). Only operators can add one, and
-`rights` is mandatory. **Use original or properly licensed voices only.** `voices/` is git-ignored.
-
-### Test results (2027-01-02)
-
-Real synthesis through the REST API on a Windows laptop **CPU**, with a CC BY 4.0 English reference clip, 64 kbps
-MP3. These say nothing about GPU speed or VRAM, which remain unmeasured.
-
-| line | audio | generation | size | Whisper large-v3-turbo heard |
-|---|---|---|---|---|
-| en: Welcome back, traveller. The harbour is quiet tonight. | 4.58 s | 11.3 s (first job) | 37 KB | Welcome back. Traveler, the harbor is quiet tonight. |
-| yue: 今日試吓新嘅語音系統。 | 2.58 s | 3.2 s | 21 KB | 今日试下新的语音系统 |
-| mixed: 我哋今晚開 meeting 傾下個 project 先啦。 | 3.14 s | 3.1 s | 26 KB | 我们今晚开 meeting 听下个 project 先啦 |
-
-Loading the models took about 17 s. Whisper writes Cantonese in standard Chinese characters, so only 傾 → 听 in
-the mixed line is a real mismatch. One line per language is a smoke test, not a quality evaluation: have a
-Cantonese speaker listen before shipping, especially with a Cantonese reference voice.
-
-Repeat it on a GPU with the variables described in `tests/test_gpt_sovits_real.py`.
-
-## Backends
-
-### local
-
-The host's own GPU. `GPT_SOVITS_DEVICE=cpu` explicitly allows CPU synthesis; there is no silent fallback.
-
-### colab
-
-Uses colab-blender's setup ([SETUP.md](SETUP.md)): your bucket, your signed-in Chrome, one job per runtime, and the
-runtime is released afterwards. The requested GPU type is checked against the one Colab assigned, and the
-job reports the latter.
-
-**API clients cannot use Colab unless you allow it** (`gpu-bridge client add NAME --backend local --backend colab`).
-Checked on 2027-01-02; this is not legal advice:
-
-- The [FAQ](https://research.google.com/colaboratory/faq.html) disallows "web service offerings not related to
-  interactive compute with Colab" and "creating deepfakes" on **all** tiers, paid ones included.
-- The [terms](https://research.google.com/colaboratory/tos_v5.html) disallow giving "direct or indirect access to
-  Colab to any third party".
-
-So use Colab for your own occasional jobs and tests, through MCP or a client you run yourself
-([how to](CLIENT_GUIDE.md#testing-with-colab)). Use `local` or a VM for anything that serves other people.
-
-Paid GPU types need your approval in `GPU_BRIDGE_PAID_GPUS`. A T4 also spends compute units on a paid plan.
-The bridge can't see compute unit prices; `metrics.runtimeSeconds` is the basis for an estimate.
-
-Inputs, including the reference recording and the text, are deleted from the bucket when the worker reports the end
-of the job. If a runtime is lost they stay until the bucket's lifecycle rule removes them, so keep the 7-day rule from
-SETUP.md.
-
-### Google Cloud VM
+## Running the bridge on a cloud VM
 
 Colab compute units and Compute Engine are billed separately. The bridge never creates, starts or stops VMs.
 Create a GPU VM yourself, install the bridge there, and use it as `local`:
@@ -227,25 +164,23 @@ gcloud compute ssh VM -- -L 8750:127.0.0.1:8750
 
 Also set a maximum run duration on the VM itself, since a crashed bridge can't power it off.
 
-## Security
+## Roadmap
 
-- `serve` refuses plain HTTP on anything but loopback. Pass `--tls-cert` and `--tls-key`, or put a TLS proxy or an SSH
-  tunnel in front.
-- Tokens are random 256-bit values, stored as SHA-256 in `secrets/`. Each client has its own workloads, backends, jobs and
-  artifacts. Revoke with `gpu-bridge client remove NAME`; it takes effect immediately.
-- Nothing in the API runs code: no scripts, commands, paths or URLs. Blender build scripts and `.blend` files remain
-  limited to the local `cb` tools.
-- Uploads are typed by content, and GLB files that reference other files are refused.
-- The spoken text is removed from the database when a job ends, and never logged.
+In this order:
 
-## Decisions and deviations
+1. **First real Colab run**, of Blender and of GPT-SoVITS. Nothing below starts before it: it will show what the remote
+   side really needs.
+2. **SSH backend:** any GPU machine you can reach over SSH. The runner is already independent of Colab.
+3. **S3-compatible storage** beside Google Cloud Storage, in `storage.py`.
+
+## Decisions
 
 | decision | reason |
 |---|---|
-| New package `gpu_bridge` beside `colab_blender`, instead of moving code into `core/`, `backends/`, … | keeps every existing command, import and MCP tool working |
-| `cb` jobs don't go through the bridge queue | unchanged semantics. Don't run a `cb` Colab job and a bridge Colab job at the same time: they share one Chrome |
-| REST clients default to `local` only | Colab's terms, above |
-| Polling only; no automatic retries | as specified; paid work is never repeated by surprise |
+| One queue for every interface | one place for limits, recovery and history; two Colab jobs can't compete for one Chrome |
+| Trusted operations instead of a separate script tool | scripts get the same queue, and the rule is enforced below the interfaces |
+| REST clients default to `local` only | [Colab's terms](COLAB.md#terms) |
+| Polling only; no automatic retries | paid work is never repeated by surprise |
 | Starlette and uvicorn for REST | the MCP SDK already installs both |
 | GPT-SoVITS release tag instead of upstream's newer `main` | newest tagged release. `main` adds v5 models and could be evaluated later |
 | Chrome automation kept for Colab | Google has since released a [Colab CLI](https://github.com/googlecolab/google-colab-cli) and a [Colab MCP server](https://github.com/googlecolab/colab-mcp). Replacing the automation with one of them is worth evaluating, as a separate change |

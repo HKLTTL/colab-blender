@@ -1,8 +1,8 @@
 {
   "mcpServers": {
-    "colab-blender": {
-      "command": ".venv/Scripts/colab-blender-mcp.exe",
-      "args": []
+    "gpu-bridge": {
+      "command": ".venv/Scripts/gpu-bridge.exe",
+      "args": ["mcp"]
     }
   }
 }

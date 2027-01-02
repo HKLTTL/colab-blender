@@ -1,17 +1,19 @@
-version: 1
-name: wooden_chair
-preset: standard          # GLB + FBX + USDZ + .blend, 2K PBR textures, LOD0-2
-source:
-  type: script
-  script: ./chair.py
-  params:
-    seat_height: 0.45
-    back_height: 0.42
-pipeline:
-  target_size_m: null     # the script already builds at real-world scale
-previews:
-  turntable_frames: 72
+workload: blender
+operation: build
+backend: colab
 runtime:
-  backend: colab
   gpu: T4
-  timeout_minutes: 45
+  timeoutMinutes: 45
+input:
+  name: wooden_chair
+  preset: standard          # GLB + FBX + USDZ + .blend, 2K PBR textures, LOD0-2
+  source:
+    type: script
+    script: ./chair.py
+    params:
+      seat_height: 0.45
+      back_height: 0.42
+  pipeline:
+    target_size_m: null     # the script already builds at real-world scale
+  previews:
+    turntable_frames: 72

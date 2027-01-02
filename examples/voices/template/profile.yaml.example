@@ -1,5 +1,5 @@
 # Copy this directory to voices/<id>/ (git-ignored), rename this file to profile.yaml, add the recording,
-# then run: gpu-bridge voice check <id>
+# then run: gpu-bridge doctor gpt-sovits
 version: 1
 reference_audio: reference.wav        # PCM WAV, 3 to 10 seconds, one speaker, no music
 reference_text: "Exactly what is said in the recording."

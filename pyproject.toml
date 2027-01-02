@@ -26,11 +26,14 @@ dev = ["pytest>=8", "ruff>=0.5", "httpx2>=2.0"]
 [project.scripts]
 gpu-bridge = "gpu_bridge.cli:main"
 
+[tool.setuptools]
+include-package-data = false
+
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-gpu_bridge = ["workloads/*/remote/**/*", "templates/*"]
+gpu_bridge = ["workloads/*/remote/requirements*", "templates/*"]
 
 [tool.ruff]
 line-length = 110

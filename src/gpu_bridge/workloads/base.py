@@ -107,7 +107,7 @@ class Workload(ABC):
 
     def checks(self) -> list[Check]:
         problem = self.problem("local")
-        return [Check(f"{self.id} on this host", problem is None, problem or "ready")]
+        return [Check("installed on this host", problem is None, problem or "ready")]
 
     def close(self) -> None:  # noqa: B027
         """Release anything kept warm."""
