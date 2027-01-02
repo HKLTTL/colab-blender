@@ -11,7 +11,7 @@ bucket. Usage fits in the free tier (5 GB in us-central1, us-east1 or us-west1).
 ### 1. Install
 
 ```bash
-git clone https://github.com/philip-tsoi-hklttl/colab-blender.git gpu-bridge
+git clone https://github.com/philip-tsoi-hklttl/gpu-bridge.git
 cd gpu-bridge
 python -m venv .venv && . .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -e ".[mcp,server]"

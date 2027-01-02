@@ -18,7 +18,7 @@ PARAM_MARKER = 'MANIFEST_URL = ""'
 
 INTRO = """# GPU Bridge runner
 
-This notebook is driven by [GPU Bridge](https://github.com/philip-tsoi-hklttl/colab-blender).
+This notebook is driven by [GPU Bridge](https://github.com/philip-tsoi-hklttl/gpu-bridge).
 It runs one job on this runtime's {gpu} GPU and uploads the results through short-lived signed URLs.
 It never receives any credentials."""
 
