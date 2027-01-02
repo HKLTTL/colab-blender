@@ -22,11 +22,18 @@ Three ways to make the geometry, one pipeline:
 | **import**: clean up and convert existing models | [`examples/import_model`](examples/import_model) |
 | **generate**: text/image → 3D (TripoSR / Hunyuan3D-2mini) | [`examples/generate_lantern`](examples/generate_lantern) |
 
+## GPU Bridge: speech and other GPU jobs
+
+This repository is growing into a general GPU job service. `gpu-bridge` adds an authenticated REST API and MCP tools
+on the same backends, with **GPT-SoVITS** English and Cantonese speech as the first non-Blender workload. See
+**[docs/GPU_BRIDGE.md](docs/GPU_BRIDGE.md)**.
+
 ## Status: experimental
 
 - **Local Blender backend:** works (tested on Windows with Blender 4.5).
 - **Colab T4 backend:** built, but **not yet run end to end on real Colab**.
 - **AI generation** (TripoSR / Hunyuan3D): built, untested.
+- **GPU Bridge**: speech works on CPU through the REST API; **not yet run on a real GPU**.
 
 Colab's free tier restricts some uses. Read [Colab terms](docs/WORKFLOW.md#colab-terms) before using that backend.
 
@@ -71,4 +78,5 @@ limits: free T4s aren't guaranteed, and quotas apply.
 
 colab-blender: [MIT](LICENSE), © Life Time Technology Limited. Blender: GPL (downloaded at runtime). TripoSR: MIT. Hunyuan3D-2: Tencent
 Hunyuan **non-commercial** licence. Only use `generator: hunyuan3d-mini` where that licence
-allows. SDXL-Turbo: Stability AI community licence.
+allows. SDXL-Turbo: Stability AI community licence. GPT-SoVITS and its
+pretrained models: MIT.

@@ -1,0 +1,16 @@
+# Copy this directory to voices/<id>/ (git-ignored), rename this file to profile.yaml, add the recording,
+# then run: gpu-bridge voice check <id>
+version: 1
+reference_audio: reference.wav        # PCM WAV, 3 to 10 seconds, one speaker, no music
+reference_text: "Exactly what is said in the recording."
+reference_language: en                # en | yue
+languages: [en, yue]                  # languages this voice may speak
+rights:                               # required: a profile without it is refused
+  basis: original                     # original | licensed | public-domain
+  holder: "Who owns the recording"
+  evidence: "Contract, licence or consent reference"
+  approved_by: "Who checked it"
+  approved_on: 2027-01-02
+# clients: [my-app]                   # only these API clients may use it (default: all)
+# gpt_weights: my-voice.ckpt          # optional fine-tuned weights. Only use files you trust: loading them runs code
+# sovits_weights: my-voice.pth

@@ -25,6 +25,12 @@ def env_file() -> Path | None:
     return None
 
 
+def read_env() -> tuple[Path | None, dict]:
+    """(.env path, its values overridden by environment variables)."""
+    path = env_file()
+    return path, {**(dotenv_values(path) if path else {}), **os.environ}
+
+
 def profile_file(name: str, base: Path) -> Path:
     """`.env.<name>` next to the main .env."""
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", name) or name in (DEFAULT_PROFILE, "example"):
@@ -106,8 +112,7 @@ class Config:
     @classmethod
     def load(cls, profile: str | None = None) -> Config:
         """Precedence: profile file > environment variables > .env."""
-        path = env_file()
-        vals = {**(dotenv_values(path) if path else {}), **{k: v for k, v in os.environ.items()}}
+        path, vals = read_env()
         base = path.parent if path else Path.cwd()
         profile = profile or vals.get("COLAB_BLENDER_PROFILE") or DEFAULT_PROFILE
         if profile != DEFAULT_PROFILE:

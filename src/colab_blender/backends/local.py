@@ -6,8 +6,11 @@ import glob
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 from ..config import Config
@@ -35,7 +38,29 @@ def find_blender(cfg: Config) -> str:
                   "Set LOCAL_BLENDER_PATH in .env, or put blender on PATH.")
 
 
-def run(cfg: Config, job: dict, inputs: dict[str, str], rec: JobRecord, log) -> None:
+def spawn_tree(cmd: list[str], **kw) -> subprocess.Popen:
+    """Popen whose whole process tree can be stopped with kill_tree."""
+    if sys.platform != "win32":
+        kw["start_new_session"] = True
+    return subprocess.Popen(cmd, **kw)
+
+
+def kill_tree(proc: subprocess.Popen) -> None:
+    """Stop a process started by spawn_tree and its children (e.g. Blender under run_job.py)."""
+    if proc.poll() is not None:
+        return
+    if sys.platform == "win32":
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True)
+    else:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    proc.wait()
+
+
+def run(cfg: Config, job: dict, inputs: dict[str, str], rec: JobRecord, log,
+        cancel: threading.Event | None = None) -> None:
     blender = find_blender(cfg)
     job_dir = cfg.state_dir / "work" / job["job_id"]
     in_dir = job_dir / "in"
@@ -51,18 +76,39 @@ def run(cfg: Config, job: dict, inputs: dict[str, str], rec: JobRecord, log) -> 
     cmd = [sys.executable, os.path.join(WORKER_DIR, "run_job.py"), "--local", "--job-dir", str(job_dir),
            "--out-dir", out_dir, "--blender", blender]
     timeout = job.get("runtime", {}).get("timeout_minutes", 60) * 60
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                            encoding="utf-8", errors="replace")
+    proc = spawn_tree(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                      encoding="utf-8", errors="replace")
     assert proc.stdout is not None
+    stopped: list[str] = []
+    done = threading.Event()
+
+    def supervise():
+        deadline = time.monotonic() + timeout
+        while not done.wait(0.5):
+            if cancel and cancel.is_set():
+                stopped.append("CANCELLED")
+            elif time.monotonic() > deadline:
+                stopped.append("TIMEOUT")
+            if stopped:
+                kill_tree(proc)
+                return
+
+    threading.Thread(target=supervise, daemon=True).start()
     try:
         for line in proc.stdout:
             line = line.rstrip("\n")
             log(line, verbose=not line.startswith(("[cb", "===", "ERROR")))
-        proc.wait(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        proc.kill()
-        rec.update(state="failed", error={"code": "TIMEOUT", "message": f"exceeded {timeout // 60} min",
-                                          "hint": "Raise runtime.timeout_minutes or lower preview settings."})
+        proc.wait()
+    finally:  # also on Ctrl+C
+        done.set()
+        kill_tree(proc)
+    if stopped:
+        shutil.rmtree(job_dir, ignore_errors=True)
+        if stopped[0] == "CANCELLED":
+            rec.update(state="cancelled", error={"code": "CANCELLED", "message": "Job cancelled", "hint": ""})
+        else:
+            rec.update(state="failed", error={"code": "TIMEOUT", "message": f"exceeded {timeout // 60} min",
+                                              "hint": "Raise runtime.timeout_minutes or lower preview settings."})
         return
     status_path = os.path.join(out_dir, "logs", "status.json")
     status = json.loads(Path(status_path).read_text("utf-8")) if os.path.exists(status_path) else {}

@@ -13,6 +13,8 @@ import sys
 
 from mcp.server.mcpserver import MCPServer
 
+from gpu_bridge.mcp_tools import register as register_bridge_tools
+
 INSTRUCTIONS = """colab-blender turns a job (bpy build script, imported model, or AI text/image->3D) into
 production-ready 3D assets (GLB/FBX/USDZ/OBJ/STL/.blend + baked PBR textures, LODs, preview renders,
 QA report) by running headless Blender on a Google Colab GPU
@@ -20,7 +22,9 @@ QA report) by running headless Blender on a Google Colab GPU
 request them when the user asks).
 Workflow: write job.yaml (+ build script) -> validate_job -> submit_job -> wait_for_job (or get_job_status
 until state is succeeded/failed) -> read report_md and look at previews (beauty.png, views/*.png,
-wireframe.png) -> fix the script and resubmit if needed. Read docs/AUTHORING.md before writing scripts."""
+wireframe.png) -> fix the script and resubmit if needed. Read docs/AUTHORING.md before writing scripts.
+The bridge_* tools are a separate, generic job queue (GPU Bridge) for speech synthesis and model conversion;
+their job ids don't work with the tools above."""
 
 mcp = MCPServer("colab-blender", instructions=INSTRUCTIONS)
 
@@ -131,6 +135,9 @@ def doctor(check_colab: bool = False, profile: str | None = None) -> dict:
 def presets() -> dict:
     """Quality presets (standard, web, game, ar, hero, print) with their budgets and export formats."""
     return _cb("presets")
+
+
+register_bridge_tools(mcp)
 
 
 def main() -> None:

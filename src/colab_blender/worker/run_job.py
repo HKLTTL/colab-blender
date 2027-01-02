@@ -2,7 +2,7 @@
 
 Standard library only (Colab: no installs needed before this starts). Flow:
   manifest -> GPU check -> download inputs -> install Blender -> [generate mesh]
-  -> blender pipeline -> bundle outputs -> upload -> final status -> release runtime
+  -> blender pipeline (or another workload, chosen by job["workload"]) -> bundle outputs -> upload -> final status -> release runtime
 
 Colab invocation (from notebooks/runner.ipynb):
     from worker import run_job; run_job.main_colab(MANIFEST_URL)
@@ -79,6 +79,7 @@ class Reporter:
         self.state = {"job_id": job_id, "state": "starting", "stage": "boot", "started_at": _now(),
                       "progress": [], "gpu": None}
         self.cancelled = threading.Event()
+        self.proc: subprocess.Popen | None = None  # current command, killed on cancel even when it prints nothing
         self._stop = threading.Event()
         self._lock = threading.Lock()
         self._log = open(log_path, "a", encoding="utf-8")
@@ -128,6 +129,8 @@ class Reporter:
                     ctl = json.loads(http_get(self.control_url, timeout=15))
                     if ctl.get("cancel"):
                         self.cancelled.set()
+                        if self.proc:
+                            self.proc.kill()
                 except Exception:
                     pass  # 404 until someone writes control.json
 
@@ -211,12 +214,16 @@ def run_cmd(cmd, rep: Reporter, check: bool = True, cwd: str | None = None, env:
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
                             errors="replace", cwd=cwd, env=env)
     assert proc.stdout is not None
+    rep.proc = proc
     for line in proc.stdout:
         rep.log(line.rstrip("\n"), echo=not NOISY.match(line))
         if rep.cancelled.is_set():
             proc.kill()
-            raise JobError("CANCELLED", "Job cancelled by user")
+            break
     code = proc.wait()
+    rep.proc = None
+    if rep.cancelled.is_set():
+        raise JobError("CANCELLED", "Job cancelled by user")
     if check and code != 0:
         raise JobError("COMMAND_FAILED", f"{os.path.basename(str(cmd[0]))} exited with code {code}")
     return code
@@ -248,6 +255,35 @@ def execute(job: dict, in_dir: str, out_dir: str, blender: str, rep: Reporter, d
         raise JobError("PIPELINE_ERROR", report.get("error") or f"Blender exited with code {code}",
                        "See logs/worker.log for the Blender traceback. For script sources, fix the build script.")
     return report
+
+
+def execute_gpt_sovits(job: dict, in_dir: str, out_dir: str, rep: Reporter, home: str = "/content/gpt-sovits") -> dict:
+    """Install the pinned GPT-SoVITS runtime in its own venv and synthesise one line to out_dir/speech.wav."""
+    from worker.gpt_sovits import setup
+
+    rep.stage("install_gpt_sovits")
+    try:
+        setup.install(home, "cuda", rep.log, lambda cmd: run_cmd(cmd, rep))
+    except (setup.SetupError, urllib.error.URLError, OSError) as e:
+        raise JobError("SETUP_FAILED", f"GPT-SoVITS setup failed: {e}", "See logs/worker.log.") from e
+
+    req = dict(job["tts"], out=os.path.join(out_dir, "speech.wav"))
+    for key in ("ref_audio", "gpt_weights", "sovits_weights"):
+        if req.get(key):
+            req[key] = os.path.join(in_dir, req[key])
+    req_path, res_path = os.path.join(in_dir, "_request.json"), os.path.join(in_dir, "_result.json")
+    with open(req_path, "w", encoding="utf-8") as f:
+        json.dump(req, f)
+    rep.stage("synthesize")
+    run_cmd([setup.venv_python(home), os.path.join(HERE, "gpt_sovits", "infer.py"), "--repo", setup.repo_dir(home),
+             "--device", "cuda", "--request", req_path, "--result", res_path], rep, check=False)
+    if not os.path.exists(res_path):
+        raise JobError("SYNTHESIS_FAILED", "The inference process stopped without a result", "See logs/worker.log.")
+    with open(res_path, encoding="utf-8") as f:
+        res = json.load(f)
+    if not res.pop("ok"):
+        raise JobError(res["code"], res["message"])
+    return res
 
 
 def summarise(report: dict) -> dict:
@@ -290,11 +326,16 @@ def main_colab(manifest_url: str) -> None:
         for rel, url in manifest["inputs"].items():
             download(url, os.path.join(in_dir, rel))
 
-        rep.stage("install_blender")
-        blender = install_blender(manifest.get("blender_version", "4.5"), rep)
-
-        report = execute(job, in_dir, out_dir, blender, rep, device)
-        rep.state["summary"] = summarise(report)
+        workload = job.get("workload", "blender")
+        if workload == "gpt-sovits":
+            rep.state["summary"] = execute_gpt_sovits(job, in_dir, out_dir, rep)
+        elif workload == "blender":
+            rep.stage("install_blender")
+            blender = install_blender(manifest.get("blender_version", "4.5"), rep)
+            report = execute(job, in_dir, out_dir, blender, rep, device)
+            rep.state["summary"] = summarise(report)
+        else:
+            raise JobError("UNSUPPORTED_WORKLOAD", f"This worker cannot run workload {workload!r}")
         ok = True
     except JobError as e:
         rep.state["error"] = {"code": e.code, "message": e.message, "hint": e.hint}

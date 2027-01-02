@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import os
+import threading
 import time
 
 from ..browser import ColabSession
@@ -16,6 +17,7 @@ from ..storage import Storage
 STARTUP_TIMEOUT_S = 8 * 60       # Run all -> first worker heartbeat
 STALE_HEARTBEAT_S = 4 * 60       # worker went silent -> look for disconnects
 LOST_HEARTBEAT_S = 10 * 60       # give up
+CANCEL_GRACE_S = 90              # cancel requested -> worker confirms (it checks every 15 s)
 
 
 def prepare(cfg: Config, job: dict, inputs: dict[str, str], log) -> tuple[Storage, str]:
@@ -61,7 +63,10 @@ def _age_s(iso: str | None) -> float:
     return (dt.datetime.now(dt.timezone.utc) - dt.datetime.fromisoformat(iso)).total_seconds()
 
 
-def run(cfg: Config, job: dict, inputs: dict[str, str], rec: JobRecord, log) -> None:
+def run(cfg: Config, job: dict, inputs: dict[str, str], rec: JobRecord, log,
+        cancel: threading.Event | None = None) -> None:
+    """Run one job in a fresh Colab runtime. `cancel` lets a supervising thread stop it."""
+    cancel = cancel or threading.Event()
     st, manifest_url = prepare(cfg, job, inputs, log)
     jid = job["job_id"]
     rec.update(state="launching", gcs_prefix=f"gs://{cfg.gcs_bucket}/{st.key(jid, '')}")
@@ -78,9 +83,11 @@ def run(cfg: Config, job: dict, inputs: dict[str, str], rec: JobRecord, log) -> 
             acc = cs.check_accelerator()
             if not allow_cpu and acc.get("accelerator") not in (None, "", "GPU"):
                 log(f"Warning: notebook accelerator is {acc}; the worker will verify the GPU itself")
+            if cancel.is_set():
+                raise CBError("CANCELLED", "Cancelled before the runtime started")
             cs.run_all()
             rec.update(state="starting")
-            status = _wait(cs, st, jid, rec, log, allow_cpu, timeout_s)
+            status = _wait(cs, st, jid, rec, log, allow_cpu, timeout_s, cancel)
         except CBError:
             cs.screenshot(os.path.join(out_dir, "logs", "colab.png"))
             raise
@@ -92,8 +99,10 @@ def run(cfg: Config, job: dict, inputs: dict[str, str], rec: JobRecord, log) -> 
                gpu=status.get("gpu"))
 
 
-def _wait(cs: ColabSession, st: Storage, jid: str, rec: JobRecord, log, allow_cpu: bool, timeout_s: int) -> dict:
+def _wait(cs: ColabSession, st: Storage, jid: str, rec: JobRecord, log, allow_cpu: bool, timeout_s: int,
+          cancel: threading.Event) -> dict:
     t0 = time.time()
+    cancel_sent = None
     last_stage = None
     while True:
         cs.handle_dialogs(allow_cpu)
@@ -103,7 +112,7 @@ def _wait(cs: ColabSession, st: Storage, jid: str, rec: JobRecord, log, allow_cp
             if status.get("stage") != last_stage:
                 last_stage = status.get("stage")
                 log(f"Worker stage: {last_stage}" + (f" (GPU: {status['gpu']['name']})" if status.get("gpu") else ""))
-                rec.update(state="running", stage=last_stage)
+                rec.update(state="running", stage=last_stage, gpu=status.get("gpu"))
             if status.get("state") in ("succeeded", "failed", "cancelled"):
                 if status.get("error"):
                     log(f"Worker error [{status['error'].get('code')}]: {status['error'].get('message')}")
@@ -121,7 +130,17 @@ def _wait(cs: ColabSession, st: Storage, jid: str, rec: JobRecord, log, allow_cp
             st.upload_bytes(jid, "control.json", b'{"cancel": true}', "application/json")
             raise CBError("TIMEOUT", f"Job exceeded runtime.timeout_minutes ({timeout_s // 60})",
                           "Raise runtime.timeout_minutes or reduce previews/texture size.")
-        time.sleep(10)
+        if cancel.is_set():
+            if cancel_sent is None:
+                log("Cancelling…")
+                st.upload_bytes(jid, "control.json", b'{"cancel": true}', "application/json")
+                cancel_sent = time.time()
+            elif time.time() - cancel_sent > CANCEL_GRACE_S:
+                raise CBError("CANCELLED", "Cancelled, but the Colab worker did not confirm",
+                              "Check Colab's Runtime > Manage sessions: the runtime may still be active.")
+            time.sleep(5)
+        else:
+            cancel.wait(10)
 
 
 def _fetch(st: Storage, jid: str, out_dir: str, log) -> None:

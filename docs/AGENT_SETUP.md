@@ -67,3 +67,4 @@ Any client that speaks MCP over stdio can use the same `command` + `env` pair.
 | `get_job_status` | job_id | result JSON (see WORKFLOW.md) |
 | `get_job_logs` | job_id, tail_chars | Blender output / tracebacks |
 | `list_jobs`, `cancel_job`, `list_profiles`, `doctor`, `presets` | | |
+| `bridge_*` (6 tools) | | separate queue for speech and model conversion: [GPU_BRIDGE.md](GPU_BRIDGE.md#mcp) |

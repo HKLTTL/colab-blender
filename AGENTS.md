@@ -27,13 +27,21 @@ Never switch `--profile` to get around `USAGE_LIMIT`.
 
 Never print, commit or upload `.env`, `.env.*` or `secrets/`.
 
+## GPU Bridge (speech, model conversion)
+
+`bridge_*` MCP tools and the `gpu-bridge` command are a separate job queue: read [docs/GPU_BRIDGE.md](docs/GPU_BRIDGE.md).
+Only use voice profiles that exist; never create one from a recording without confirmed rights. Don't give API
+clients the `colab` backend unless the user asks (Colab's terms).
+
 ## Developing this repository
 
 - `src/colab_blender/`: local CLI (`cli.py`), job schema and presets (`jobspec.py`), GCS
   (`storage.py`), Chrome/Colab automation (`browser.py`), backends, MCP server.
 - `src/colab_blender/worker/`: shipped to Colab with each job. `run_job.py` must stay
   **standard-library only**. `pipeline/` runs **inside Blender's Python** (bpy, numpy only).
-  `generate/` runs in Colab's Python (torch).
+  `generate/` runs in Colab's Python (torch). `gpt_sovits/setup.py` is standard library only; `gpt_sovits/infer.py`
+  runs in its own venv. After editing `gpt_sovits/requirements.in`, regenerate both lock files with `uv pip compile`.
+- `src/gpu_bridge/`: job service. REST, MCP and CLI stay thin; logic belongs in `bridge.py` and the workloads.
 - `notebooks/runner*.ipynb` are generated: change `notebook.py` and run `cb notebook`.
 - Tests: `pytest` (the Blender test runs when a local Blender is found). Lint: `ruff check src tests`.
 - Exporter options go through `util.call_op`, which drops kwargs that the running Blender

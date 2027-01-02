@@ -106,6 +106,7 @@ multiple accounts to get around limits.
 
 MCP: `colab-blender-mcp` (stdio) exposes `validate_job`, `submit_job`, `get_job_status`,
 `wait_for_job`, `get_job_logs`, `list_jobs`, `cancel_job`, `new_job`, `list_profiles`, `doctor`, `presets`.
+The server's `bridge_*` tools belong to [GPU Bridge](GPU_BRIDGE.md), a separate job queue.
 
 ## Result JSON (`cb run --json`, `cb status --json`, MCP)
 
