@@ -8,7 +8,7 @@ secrets/
 # local state
 .blender/
 .cache/
-.colab-blender/
+.gpu-bridge/
 out/
 .venv/
 __pycache__/
@@ -19,3 +19,6 @@ __pycache__/
 build/
 dist/
 prompt/
+
+# voice recordings and weights
+/voices/

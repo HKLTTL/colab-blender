@@ -1,74 +1,60 @@
-# colab-blender
+# GPU Bridge
 
-**Headless Blender on a free Google Colab T4 GPU → production-ready 3D assets. Built for coding agents.**
+**Runs GPU jobs on whatever GPU you have, behind one job queue. Built for coding agents and applications.**
 
-```bash
-cb run examples/wooden_chair/job.yaml --json
+```text
+command line   MCP server   REST API
+        \          |          /
+         one job queue (SQLite + files)
+                   |
+   workload:  Blender | GPT-SoVITS        what runs
+                   |
+   backend:   local   | Google Colab      where it runs
 ```
 
-One command uploads the job, drives your signed-in Chrome to open the runner notebook on a
-**free-tier T4**, runs Blender with Cycles on OptiX/CUDA, and returns:
-
-- `model/`: **GLB** (+ LOD chain), **FBX** (with `_LODn` groups), **USDZ**, OBJ/STL/PLY, editable **.blend**
-- `textures/`: GPU-baked PBR set: base colour, roughness, metallic, normal, AO, packed ORM
-- `previews/`: Cycles beauty render, orthographic views, wireframe, turntable MP4
-- `report.json` / `report.md`: triangle budgets, manifold/UV/scale checks, GLB re-import round-trip
-
-Three ways to make the geometry, one pipeline:
-
-| source | example |
+| workload | what you get |
 |---|---|
-| **script**: agent-written bpy | [`examples/wooden_chair`](examples/wooden_chair) |
-| **import**: clean up and convert existing models | [`examples/import_model`](examples/import_model) |
-| **generate**: text/image → 3D (TripoSR / Hunyuan3D-2mini) | [`examples/generate_lantern`](examples/generate_lantern) |
+| **Blender** ([docs](docs/BLENDER.md)) | production-ready 3D assets (GLB, FBX, USDZ, .blend, baked PBR textures, LODs, previews, QA report) from a Python build script, an existing model, or a text or image prompt |
+| **GPT-SoVITS** ([docs](docs/GPT_SOVITS.md)) | English and Cantonese speech in a voice you have the rights to |
 
 ## Status: experimental
 
-- **Local Blender backend:** works (tested on Windows with Blender 4.5).
-- **Colab T4 backend:** built, but **not yet run end to end on real Colab**.
-- **AI generation** (TripoSR / Hunyuan3D): built, untested.
+| | local backend | Colab backend |
+|---|---|---|
+| Blender: scripts and model conversion | works (Windows, Blender 4.5, CPU) | built, **never run on real Colab** |
+| Blender: AI generation | not offered | built, never run |
+| GPT-SoVITS | works on CPU; never run on a GPU | built, never run |
 
-Colab's free tier restricts some uses. Read [Colab terms](docs/WORKFLOW.md#colab-terms) before using that backend.
+Colab's terms restrict some uses. Read [Colab terms](docs/COLAB.md#terms) before using that backend.
 
 ## Quick start
 
+Needs Python 3.10+.
+
 ```bash
-pip install -e ".[mcp]"
-cb init            # .env + secrets/ (fill in bucket + service-account key: docs/SETUP.md)
-cb login           # one time: sign the dedicated Chrome profile in to Google
-cb doctor --colab
-cb run examples/wooden_chair/job.yaml
+pip install -e ".[mcp,server]"
+gpu-bridge init                   # creates .env; every setting is optional
+gpu-bridge doctor                 # what works here, and what is missing
+gpu-bridge run examples/wooden_chair/job-local.yaml      # needs Blender 4.5; no GPU required
 ```
 
-No Colab yet? `cb run examples/wooden_chair/job.yaml --backend local` runs the same pipeline on a
-local Blender.
+- Colab GPUs: [docs/COLAB.md](docs/COLAB.md), then run `examples/wooden_chair/job.yaml`.
+- Speech: `gpu-bridge setup gpt-sovits`, then [docs/GPT_SOVITS.md](docs/GPT_SOVITS.md).
+- REST API: `gpu-bridge client add my-app`, then `gpu-bridge serve`.
 
-## For agents
+## Documentation
 
-- Contract (commands, result JSON, exit and error codes): **[docs/WORKFLOW.md](docs/WORKFLOW.md)**
-- Writing build scripts: [docs/AUTHORING.md](docs/AUTHORING.md) · job fields and presets: [docs/JOB_SPEC.md](docs/JOB_SPEC.md)
-- MCP server `colab-blender-mcp` plus config for Claude Code, Codex, Antigravity and Cursor: [docs/AGENT_SETUP.md](docs/AGENT_SETUP.md)
-- Entry files: [`AGENTS.md`](AGENTS.md), [`CLAUDE.md`](CLAUDE.md), [`GEMINI.md`](GEMINI.md), [`.claude/skills/colab-blender`](.claude/skills/colab-blender/SKILL.md)
-
-## How it works
-
-```
-cb run job.yaml
-  ├─ validate + apply preset ───────────────► job.json
-  ├─ upload inputs + worker code ───────────► gs://bucket/colab-blender/jobs/<id>/   (signed URLs only)
-  ├─ Chrome (your profile) → Colab runner.ipynb (T4) → fill MANIFEST_URL → Runtime ▸ Run all
-  │      notebook: nvidia-smi → install Blender → [AI generate] → bpy pipeline → upload → release VM
-  ├─ poll status.json heartbeats (15 s) ─── detect GPU/quota/captcha dialogs
-  └─ download outputs.tar.gz → out/<id>/
-```
-
-Free Colab has no API, so the browser step uses Playwright attached to a dedicated Chrome
-profile that you sign in to once. Colab never receives credentials, only short-lived signed
-URLs. See [docs/WORKFLOW.md](docs/WORKFLOW.md#how-the-colab-part-works-and-its-limits) for the
-limits: free T4s aren't guaranteed, and quotas apply.
+| | |
+|---|---|
+| [WORKFLOW.md](docs/WORKFLOW.md) | job files, commands, MCP tools, results, exit codes: the contract for agents |
+| [GPU_BRIDGE.md](docs/GPU_BRIDGE.md) | REST API, errors, security, architecture, adding workloads and backends, roadmap |
+| [BLENDER.md](docs/BLENDER.md), [BLENDER_SCRIPTS.md](docs/BLENDER_SCRIPTS.md) | 3D job fields and presets; writing build scripts |
+| [GPT_SOVITS.md](docs/GPT_SOVITS.md) | speech input, voice profiles, test results |
+| [COLAB.md](docs/COLAB.md) | one-time setup, accounts, how it works, limits and terms |
+| [AGENT_SETUP.md](docs/AGENT_SETUP.md), [CLIENT_GUIDE.md](docs/CLIENT_GUIDE.md) | connecting coding agents; integrating an application |
 
 ## Licences
 
-colab-blender: [MIT](LICENSE), © Life Time Technology Limited. Blender: GPL (downloaded at runtime). TripoSR: MIT. Hunyuan3D-2: Tencent
-Hunyuan **non-commercial** licence. Only use `generator: hunyuan3d-mini` where that licence
-allows. SDXL-Turbo: Stability AI community licence.
+GPU Bridge: [MIT](LICENSE), © Life Time Technology Limited. Blender: GPL (downloaded at runtime). TripoSR: MIT.
+Hunyuan3D-2: Tencent Hunyuan **non-commercial** licence; only use `generator: hunyuan3d-mini` where that licence allows.
+SDXL-Turbo: Stability AI community licence. GPT-SoVITS and its pretrained models: MIT.

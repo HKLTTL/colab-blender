@@ -1,0 +1,14 @@
+# The same chair for a computer without a GPU: smaller previews and no turntable video.
+workload: blender
+operation: build
+backend: local
+input:
+  name: wooden_chair
+  preset: standard
+  source:
+    type: script
+    script: ./chair.py
+  previews:
+    turntable_frames: 0
+    resolution: 800
+    samples: 32
